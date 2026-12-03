@@ -12,6 +12,16 @@ resource_dirs = [  # top takes priority
 ]
 export_dir = "src/hexdoc_almightly_staff/_export/generated"
 
+# 这几个物品用的是 32x32 atlas 多面模型（textures 里没有 layer0 键），
+# hexdoc 无法从模型推出代表纹理，会直接 FileNotFoundError 中断整个构建。
+# 它们不出现在任何书页里，用缺失纹理占位即可。
+[textures]
+missing = [
+    "almightly_staff:almightly_staff_staff",
+    "almightly_staff:almightly_staff_chalice",
+    "almightly_staff:almightly_staff_sword",
+]
+
 [template]
 icon = "{$_common.src}/main/resources/assets/almightly_staff/icon.png"
 include = [

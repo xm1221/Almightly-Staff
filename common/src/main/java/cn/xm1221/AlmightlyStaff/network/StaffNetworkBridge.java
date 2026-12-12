@@ -12,7 +12,7 @@ public interface StaffNetworkBridge {
 
     void sendPageOp(int op, int a, int b, boolean flag, String name);
 
-    void sendPageWrite(int pageIndex, List<CompoundTag> iotaTags);
+    void sendPageWrite(int pageIndex, List<CompoundTag> iotaTags, int expectedRevision);
 
     void requestIdeParseToCode(int requestId, int pageIndex, List<CompoundTag> iotaTags);
 

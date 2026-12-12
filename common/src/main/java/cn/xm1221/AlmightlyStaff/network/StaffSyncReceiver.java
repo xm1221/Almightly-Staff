@@ -11,7 +11,7 @@ import java.util.List;
 public interface StaffSyncReceiver {
     void onSyncChunk(List<ModNetworking.PageData> chunkPages, int castPage, int focusPage,
                      List<Integer> removed, boolean lastChunk, boolean incremental,
-                     String status, String staffUuid);
+                     String status, String staffUuid, int revision);
 
     void onGreatSpellCheck(String actionId, boolean usable, String signature, String startDir);
 

@@ -60,12 +60,17 @@ public final class IdeSession {
     private String staffUuid = "";
     private WorkspaceState workspace = WorkspaceState.createDefault();
     private boolean workspaceLoaded;
+    private long syncEpoch = 0;
+    private int serverRevision = -1;
 
     // 卓越法术待回包上下文
     @Nullable
     private String pendingGreatAction;
     private int pendingGreatPage;
     private int pendingGreatInsertIndex = -1;
+    private long pendingGreatEpoch = -1;
+    @Nullable
+    private SpellDocument pendingGreatDoc;
 
     // 导出 / 复制 HexParse 代码请求回调 (requestId -> Consumer<String>)
     private int utilityReqSeq = 700000;
@@ -84,6 +89,14 @@ public final class IdeSession {
 
     public ToastOverlay toast() {
         return toast;
+    }
+
+    public long syncEpoch() {
+        return syncEpoch;
+    }
+
+    public int serverRevision() {
+        return serverRevision;
     }
 
     public void addListener(Listener listener) {
@@ -168,7 +181,7 @@ public final class IdeSession {
 
     public void onSyncChunk(List<ModNetworking.PageData> chunkPages, int castPage, int focusPage,
                             List<Integer> removed, boolean lastChunk, boolean incremental,
-                            String status, String uuid) {
+                            String status, String uuid, int revision) {
         if (uuid != null && !uuid.isEmpty()) {
             boolean uuidChanged = !uuid.equals(this.staffUuid);
             this.staffUuid = uuid;
@@ -178,17 +191,20 @@ public final class IdeSession {
             }
         }
         if (incremental) {
+            this.serverRevision = revision;
             onIncrementalSync(chunkPages, castPage, focusPage, removed, status);
             return;
         }
         pendingChunks.addAll(chunkPages);
         if (!lastChunk) return;
+        this.serverRevision = revision;
         List<ModNetworking.PageData> all = new ArrayList<>(pendingChunks);
         pendingChunks.clear();
         onFullSync(all, castPage, focusPage);
     }
 
     private void onFullSync(List<ModNetworking.PageData> all, int castPage, int focusPage) {
+        this.syncEpoch++;
         this.castPage = castPage;
         Set<Integer> incomingIds = new HashSet<>();
         for (ModNetworking.PageData p : all) {
@@ -216,6 +232,9 @@ public final class IdeSession {
             documents.remove(idx);
         }
         boolean rejected = status != null && !status.isEmpty();
+        if (rejected || !removedList.isEmpty()) {
+            this.syncEpoch++;
+        }
         if (rejected) {
             toast.showError(Component.translatable("almightly_staff.gui." + status).getString());
         }
@@ -238,7 +257,7 @@ public final class IdeSession {
 
     public void saveDocument(SpellDocument doc) {
         if (doc == null || doc.isSealed()) return;
-        network.sendPageWrite(doc.pageIndex(), doc.copyIotas());
+        network.sendPageWrite(doc.pageIndex(), doc.copyIotas(), serverRevision);
         doc.markSaved();
     }
 
@@ -294,10 +313,13 @@ public final class IdeSession {
             toast.showError(Component.translatable("almightly_staff.gui.page_sealed").getString());
             return;
         }
+        this.syncEpoch++;
         network.sendPageOp(ModNetworking.OP_DELETE, pageIndex, 0, false, "");
     }
 
     public void reorderPage(int fromIndex, int targetIndex, boolean after) {
+        if (fromIndex == targetIndex) return;
+        this.syncEpoch++;
         network.sendPageOp(ModNetworking.OP_REORDER, fromIndex, targetIndex, after, "");
     }
 
@@ -305,6 +327,8 @@ public final class IdeSession {
         pendingGreatAction = actionId;
         pendingGreatPage = pageIndex;
         pendingGreatInsertIndex = insertIndex;
+        pendingGreatEpoch = syncEpoch;
+        pendingGreatDoc = documents.get(pageIndex);
         network.checkGreatSpell(actionId, insertIndex);
     }
 
@@ -312,9 +336,13 @@ public final class IdeSession {
         String pending = pendingGreatAction;
         int page = pendingGreatPage;
         int insertAt = pendingGreatInsertIndex;
+        long reqEpoch = pendingGreatEpoch;
+        SpellDocument targetDoc = pendingGreatDoc;
         pendingGreatAction = null;
         pendingGreatPage = 0;
         pendingGreatInsertIndex = -1;
+        pendingGreatEpoch = -1;
+        pendingGreatDoc = null;
         if (pending == null || !pending.equals(actionId)) return;
         if (!usable || signature == null || signature.isEmpty() || startDir == null || startDir.isEmpty()) {
             toast.showError(Component.translatable("almightly_staff.gui.great_spell_unusable").getString());
@@ -322,8 +350,9 @@ public final class IdeSession {
         }
         PatternRef learned = new PatternRef(actionId, startDir, signature);
         learnGreatSpell(learned);
+        if (reqEpoch != syncEpoch || targetDoc == null) return;
         SpellDocument doc = documents.get(page);
-        if (doc != null && !doc.isSealed()) {
+        if (doc == targetDoc && !doc.isSealed()) {
             CompoundTag tag = IotaType.serialize(new PatternIota(StaffHex.patternFor(learned)));
             int pos = insertAt >= 0 ? Math.min(insertAt, doc.size()) : doc.size();
             doc.insertAt(pos, List.of(tag), "catalog");

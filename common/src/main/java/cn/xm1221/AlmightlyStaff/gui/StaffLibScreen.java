@@ -132,6 +132,7 @@ public class StaffLibScreen extends Screen implements StaffSyncReceiver {
     private int lastPageClickRow = -1;
     private boolean syncRequested;
     private boolean focusNameAfterSync;
+    private int serverRevision = -1;
 
     public StaffLibScreen() {
         super(Component.translatable("almightly_staff.gui.title"));
@@ -143,13 +144,15 @@ public class StaffLibScreen extends Screen implements StaffSyncReceiver {
     @Override
     public void onSyncChunk(List<ModNetworking.PageData> chunkPages, int castPage, int focusPage,
                             List<Integer> removed, boolean lastChunk, boolean incremental,
-                            String status, String staffUuid) {
+                            String status, String staffUuid, int revision) {
         if (incremental) {
+            this.serverRevision = revision;
             onIncrementalSync(chunkPages, castPage, focusPage, removed, status);
             return;
         }
         pendingSyncPages.addAll(chunkPages);
         if (!lastChunk) return;
+        this.serverRevision = revision;
         List<ModNetworking.PageData> all = new ArrayList<>(pendingSyncPages);
         pendingSyncPages.clear();
         onFullSync(all, castPage, focusPage);
@@ -1137,7 +1140,7 @@ public class StaffLibScreen extends Screen implements StaffSyncReceiver {
     private void saveDraftNow() {
         if (!canEditContent()) return;
         syncLocalPage();
-        ModNetworking.CHANNEL.sendToServer(new ModNetworking.MsgStaffPageWriteC2S(editingPage, new ArrayList<>(draftIotas)));
+        ModNetworking.CHANNEL.sendToServer(new ModNetworking.MsgStaffPageWriteC2S(editingPage, new ArrayList<>(draftIotas), serverRevision));
     }
 
     /** 改名走独立的 RENAME 操作，立即 flush（切页/失焦/Enter/Ctrl+S/关窗）。 */

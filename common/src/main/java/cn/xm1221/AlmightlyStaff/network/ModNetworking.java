@@ -254,6 +254,7 @@ public class ModNetworking {
     /** 分块同步：按字节分批，单包 ≤ 20000 字节（1.20.1 custom payload 上限 32767）。 */
     private static void sendSync(ServerPlayer s, ItemStack stack, int focusPage) {
         String staffUuid = StaffPages.ensureStaffUuid(stack);
+        int revision = StaffPages.revision(stack);
         List<PageData> all = buildPages(stack);
         int castPage = StaffPages.castPage(stack);
         final int MAX_BYTES = 20000;
@@ -262,7 +263,7 @@ public class ModNetworking {
         for (PageData p : all) {
             int pb = pageBytes(p);
             if (!batch.isEmpty() && batchBytes + pb > MAX_BYTES) {
-                CHANNEL.sendToPlayer(s, new MsgStaffLibSyncS2C(new ArrayList<>(batch), castPage, focusPage, List.of(), false, false, "", staffUuid));
+                CHANNEL.sendToPlayer(s, new MsgStaffLibSyncS2C(new ArrayList<>(batch), castPage, focusPage, List.of(), false, false, "", staffUuid, revision));
                 batch.clear();
                 batchBytes = 16;
             }
@@ -270,7 +271,7 @@ public class ModNetworking {
             batchBytes += pb;
         }
         if (!batch.isEmpty() || all.isEmpty()) {
-            CHANNEL.sendToPlayer(s, new MsgStaffLibSyncS2C(new ArrayList<>(batch), castPage, focusPage, List.of(), true, false, "", staffUuid));
+            CHANNEL.sendToPlayer(s, new MsgStaffLibSyncS2C(new ArrayList<>(batch), castPage, focusPage, List.of(), true, false, "", staffUuid, revision));
         }
     }
 
@@ -284,10 +285,11 @@ public class ModNetworking {
     private static void sendIncremental(ServerPlayer s, ItemStack stack, String status, int focusPage,
                                         List<Integer> removed, int... pageIndexes) {
         String staffUuid = StaffPages.ensureStaffUuid(stack);
+        int revision = StaffPages.revision(stack);
         List<PageData> pages = new ArrayList<>();
         for (int idx : pageIndexes) if (StaffPages.exists(stack, idx)) pages.add(buildPage(stack, idx));
         CHANNEL.sendToPlayer(s, new MsgStaffLibSyncS2C(pages, StaffPages.castPage(stack), focusPage,
-            removed == null ? List.of() : removed, true, true, status == null ? "" : status, staffUuid));
+            removed == null ? List.of() : removed, true, true, status == null ? "" : status, staffUuid, revision));
     }
 
     private static ItemStack staffInMainHand(ServerPlayer s) {
@@ -321,7 +323,7 @@ public class ModNetworking {
      * @param status    拒绝原因语言键，空串 = 成功
      */
     public record MsgStaffLibSyncS2C(List<PageData> pages, int castPage, int focusPage, List<Integer> removed,
-                                     boolean lastChunk, boolean incremental, String status, String staffUuid) {
+                                     boolean lastChunk, boolean incremental, String status, String staffUuid, int revision) {
         public static void encode(MsgStaffLibSyncS2C m, FriendlyByteBuf b) {
             b.writeInt(m.pages.size());
             for (PageData p : m.pages) {
@@ -338,6 +340,7 @@ public class ModNetworking {
             b.writeBoolean(m.incremental);
             b.writeUtf(m.status == null ? "" : m.status);
             b.writeUtf(m.staffUuid == null ? "" : m.staffUuid);
+            b.writeInt(m.revision);
         }
         public static MsgStaffLibSyncS2C decode(FriendlyByteBuf b) {
             int n = b.readInt(); List<PageData> pages = new ArrayList<>();
@@ -355,13 +358,13 @@ public class ModNetworking {
             int removedCount = b.readInt(); List<Integer> removed = new ArrayList<>();
             for (int i = 0; i < removedCount; i++) removed.add(b.readInt());
             return new MsgStaffLibSyncS2C(pages, castPage, focusPage, removed,
-                b.readBoolean(), b.readBoolean(), b.readUtf(), b.readUtf());
+                b.readBoolean(), b.readBoolean(), b.readUtf(), b.readUtf(), b.readInt());
         }
         public static void handle(MsgStaffLibSyncS2C m, Supplier<dev.architectury.networking.NetworkManager.PacketContext> ctx) {
             Minecraft.getInstance().execute(() -> {
                 var s = Minecraft.getInstance().screen;
                 if (s instanceof StaffSyncReceiver scr)
-                    scr.onSyncChunk(m.pages, m.castPage, m.focusPage, m.removed, m.lastChunk, m.incremental, m.status, m.staffUuid);
+                    scr.onSyncChunk(m.pages, m.castPage, m.focusPage, m.removed, m.lastChunk, m.incremental, m.status, m.staffUuid, m.revision);
             });
         }
     }
@@ -447,22 +450,29 @@ public class ModNetworking {
     }
 
     /** 整页内容写入（空列表 = 清空页面，页仍然存在）。改名走 {@link MsgStaffPageOpC2S}。 */
-    public record MsgStaffPageWriteC2S(int pageIndex, List<CompoundTag> iotaTags) {
+    public record MsgStaffPageWriteC2S(int pageIndex, List<CompoundTag> iotaTags, int expectedRevision) {
         public static void encode(MsgStaffPageWriteC2S m, FriendlyByteBuf b) {
             b.writeInt(m.pageIndex);
             b.writeInt(m.iotaTags == null ? 0 : m.iotaTags.size());
             if (m.iotaTags != null) for (CompoundTag t : m.iotaTags) if (t != null) b.writeNbt(t);
+            b.writeInt(m.expectedRevision);
         }
         public static MsgStaffPageWriteC2S decode(FriendlyByteBuf b) {
             int p = b.readInt();
             int c = b.readInt(); List<CompoundTag> tags = new ArrayList<>();
             for (int j = 0; j < c; j++) { CompoundTag t = b.readNbt(); if (t != null) tags.add(t); }
-            return new MsgStaffPageWriteC2S(p, tags);
+            int rev = b.readInt();
+            return new MsgStaffPageWriteC2S(p, tags, rev);
         }
         public static void handle(MsgStaffPageWriteC2S m, Supplier<dev.architectury.networking.NetworkManager.PacketContext> ctx) {
             var s = ctx.get().getPlayer() instanceof ServerPlayer sp ? sp : null; if (s == null) return;
             ctx.get().queue(() -> {
                 var st = staffInMainHand(s); if (st == null) return;
+                if (m.expectedRevision >= 0 && m.expectedRevision != StaffPages.revision(st)) {
+                    // 过期写入（如重排或删页后在途旧写回）：拒绝覆盖并下发最新全量状态对齐客户端
+                    sendSync(s, st, 0);
+                    return;
+                }
                 var result = StaffPages.writeContent(st, m.pageIndex, m.iotaTags == null ? List.of() : m.iotaTags);
                 if (result != StaffPages.Result.OK) {
                     // 被拒（封存/页号无效）：把该页真实内容发回去，客户端据此回滚

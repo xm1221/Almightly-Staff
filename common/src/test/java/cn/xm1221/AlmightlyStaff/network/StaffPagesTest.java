@@ -361,4 +361,34 @@ class StaffPagesTest {
         assertEquals(first, StaffPages.getStaffUuid(root));
         assertEquals(first, StaffPages.ensureStaffUuid(root));
     }
+
+    @Test
+    void revisionIncrementsOnlyOnStructuralPageOps() {
+        CompoundTag root = new CompoundTag();
+        assertEquals(0, StaffPages.revision(root));
+
+        put(root, 1, "A");
+        put(root, 2, "B");
+        assertEquals(0, StaffPages.revision(root));
+
+        assertEquals(StaffPages.Result.OK, StaffPages.rename(root, 1, "Alpha"));
+        assertEquals(StaffPages.Result.OK, StaffPages.duplicate(root, 1, 3, "Copy", template()));
+        assertEquals(0, StaffPages.revision(root));
+
+        // 拖回自身是空操作，不应递增版本号
+        assertEquals(StaffPages.Result.OK, StaffPages.reorder(root, 1, 1, false).result());
+        assertEquals(0, StaffPages.revision(root));
+
+        // 重排会改变页号与内容的映射关系，必须递增版本号
+        assertEquals(StaffPages.Result.OK, StaffPages.reorder(root, 1, 2, true).result());
+        assertEquals(1, StaffPages.revision(root));
+
+        // 常规写内容不递增版本号
+        assertEquals(StaffPages.Result.OK, StaffPages.writeContent(root, 1, List.of(iota("B2")), template()));
+        assertEquals(1, StaffPages.revision(root));
+
+        // 删除页递增版本号
+        assertEquals(StaffPages.Result.OK, StaffPages.delete(root, 3));
+        assertEquals(2, StaffPages.revision(root));
+    }
 }

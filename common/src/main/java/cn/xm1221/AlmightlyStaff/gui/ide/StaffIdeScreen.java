@@ -85,6 +85,9 @@ public final class StaffIdeScreen extends Screen implements StaffSyncReceiver, I
     private int snippetReqSeq = SNIPPET_REQ_BASE;
     private int pendingSnippetReq = -1;
     private int pendingSnippetPage = -1;
+    private long pendingSnippetEpoch = -1;
+    @Nullable
+    private SpellDocument pendingSnippetDoc;
 
     static {
         AlmightlyStaffIdeApi.registerExternalScreen(
@@ -104,11 +107,7 @@ public final class StaffIdeScreen extends Screen implements StaffSyncReceiver, I
         this.topSearchBar = new TopSearchBar(searchIndex, focusManager, this::rebuildSearchIndex);
         this.iotaTextView = new IotaTextEditorView(session, focusManager, new TextViewCallbacks());
         this.hexGridPanel = new HexGridPanel(session, tags -> iotaTextView.insertTagsAtCursor(tags, "grid"));
-        this.hexParsePanel = new HexParseEditorPanel(session, focusManager,
-            () -> {
-                SpellDocument doc = iotaTextView.activeDocument();
-                if (doc != null) session.saveDocument(doc);
-            });
+        this.hexParsePanel = new HexParseEditorPanel(session, focusManager, session::saveDocument);
         this.castCollectPanel = new CastCollectPanel(session, collected -> {
             if (collected == null || collected.isEmpty()) return;
             iotaTextView.insertTagsAtCursor(collected, "cast");
@@ -304,8 +303,8 @@ public final class StaffIdeScreen extends Screen implements StaffSyncReceiver, I
     @Override
     public void onSyncChunk(List<ModNetworking.PageData> chunkPages, int castPage, int focusPage,
                             List<Integer> removed, boolean lastChunk, boolean incremental,
-                            String status, String staffUuid) {
-        session.onSyncChunk(chunkPages, castPage, focusPage, removed, lastChunk, incremental, status, staffUuid);
+                            String status, String staffUuid, int revision) {
+        session.onSyncChunk(chunkPages, castPage, focusPage, removed, lastChunk, incremental, status, staffUuid, revision);
     }
 
     @Override
@@ -323,15 +322,24 @@ public final class StaffIdeScreen extends Screen implements StaffSyncReceiver, I
     public void onIdeParseToIotas(int requestId, int pageIndex, boolean ok,
                                   List<CompoundTag> iotaTags, String error, int errorLine) {
         if (requestId == pendingSnippetReq) {
+            int targetPage = pendingSnippetPage;
+            long targetEpoch = pendingSnippetEpoch;
+            SpellDocument targetDoc = pendingSnippetDoc;
             pendingSnippetReq = -1;
+            pendingSnippetPage = -1;
+            pendingSnippetEpoch = -1;
+            pendingSnippetDoc = null;
+            if (targetEpoch != session.syncEpoch() || targetDoc == null || session.document(targetPage) != targetDoc) {
+                return;
+            }
             if (!ok || iotaTags == null || iotaTags.isEmpty()) {
                 toast.showError(error == null || error.isEmpty()
                     ? Component.translatable("almightly_staff.gui.hexparse_error").getString()
                     : error);
                 return;
             }
-            if (iotaTextView.activeDocument() == null || iotaTextView.activeDocument().pageIndex() != pendingSnippetPage) {
-                iotaTextView.openOrFocusPage(pendingSnippetPage);
+            if (iotaTextView.activeDocument() == null || iotaTextView.activeDocument().pageIndex() != targetPage) {
+                iotaTextView.openOrFocusPage(targetPage);
             }
             iotaTextView.insertTagsAtCursor(iotaTags, "note");
             toast.show(Component.translatable("almightly_staff.ide.applied_snippet").getString());
@@ -466,6 +474,8 @@ public final class StaffIdeScreen extends Screen implements StaffSyncReceiver, I
         if (Platform.isModLoaded("hexparse")) {
             pendingSnippetReq = ++snippetReqSeq;
             pendingSnippetPage = doc.pageIndex();
+            pendingSnippetEpoch = session.syncEpoch();
+            pendingSnippetDoc = doc;
             session.network().requestIdeParseToIotas(pendingSnippetReq, doc.pageIndex(), code);
         } else {
             toast.showError(Component.translatable("almightly_staff.gui.hexparse_missing").getString());

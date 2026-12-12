@@ -32,6 +32,7 @@ import org.lwjgl.glfw.GLFW;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 
 /**
  * 独立 HexParse 多行代码窗口：
@@ -55,7 +56,7 @@ public final class HexParseEditorPanel implements IdeComponent, IdeSession.Liste
 
     private final IdeSession session;
     private final FocusManager focusManager;
-    private final Runnable onDocumentSynced;
+    private final Consumer<SpellDocument> onDocumentSynced;
 
     private Bounds bounds = Bounds.EMPTY;
     @Nullable
@@ -71,7 +72,7 @@ public final class HexParseEditorPanel implements IdeComponent, IdeSession.Liste
     private boolean suppressTextEvents = false;
     private boolean hasPendingDraft = false;
     private boolean draggingSelection = false;
-    private int latestRequestId = 0;
+    private final HexParseRequestGuard requestGuard = new HexParseRequestGuard();
 
     private int errorLine = -1;
     private String errorText = "";
@@ -80,7 +81,7 @@ public final class HexParseEditorPanel implements IdeComponent, IdeSession.Liste
     private int completionIdx = 0;
     private boolean completionOpen = false;
 
-    public HexParseEditorPanel(IdeSession session, FocusManager focusManager, Runnable onDocumentSynced) {
+    public HexParseEditorPanel(IdeSession session, FocusManager focusManager, Consumer<SpellDocument> onDocumentSynced) {
         this.session = session;
         this.focusManager = focusManager;
         this.onDocumentSynced = onDocumentSynced;
@@ -114,6 +115,7 @@ public final class HexParseEditorPanel implements IdeComponent, IdeSession.Liste
 
     public void bindDocument(@Nullable SpellDocument doc, boolean forceRefresh) {
         if (doc == null) {
+            requestGuard.invalidate();
             boundDoc = null;
             setCodeSilently("");
             errorLine = -1;
@@ -135,9 +137,10 @@ public final class HexParseEditorPanel implements IdeComponent, IdeSession.Liste
 
     private void requestCodeFromDocument(SpellDocument doc) {
         if (Platform.isModLoaded("hexparse")) {
-            int req = ++latestRequestId;
+            int req = requestGuard.beginParseToCode(doc, session.syncEpoch());
             session.network().requestIdeParseToCode(req, doc.pageIndex(), doc.copyIotas());
         } else {
+            requestGuard.invalidate();
             setCodeSilently(formatTagsOffline(doc.iotasView()));
             errorLine = -1;
             errorText = "";
@@ -156,7 +159,9 @@ public final class HexParseEditorPanel implements IdeComponent, IdeSession.Liste
 
     @Override
     public void onParseToCodeResult(int requestId, int pageIndex, String parsedCode, String error) {
-        if (boundDoc == null || pageIndex != boundDoc.pageIndex() || requestId != latestRequestId) return;
+        if (!requestGuard.consumeParseToCode(boundDoc, requestId, pageIndex, session.syncEpoch())) {
+            return;
+        }
         if (error != null && !error.isEmpty()) {
             errorLine = -1;
             errorText = error;
@@ -170,7 +175,14 @@ public final class HexParseEditorPanel implements IdeComponent, IdeSession.Liste
     @Override
     public void onParseToIotasResult(int requestId, int pageIndex, boolean ok,
                                        List<CompoundTag> tags, String error, int errLine) {
-        if (boundDoc == null || pageIndex != boundDoc.pageIndex() || requestId != latestRequestId) return;
+        HexParseRequestGuard.ApplyOutcome outcome = requestGuard.consumeParseToIotas(
+            boundDoc, requestId, pageIndex, session.syncEpoch());
+        if (outcome != HexParseRequestGuard.ApplyOutcome.ACCEPT) {
+            if (outcome == HexParseRequestGuard.ApplyOutcome.STALE_CURRENT) {
+                hasPendingDraft = false;
+            }
+            return;
+        }
         if (!ok) {
             errorLine = errLine > 0 ? errLine : 1;
             errorText = error == null || error.isEmpty()
@@ -181,8 +193,8 @@ public final class HexParseEditorPanel implements IdeComponent, IdeSession.Liste
         errorLine = -1;
         errorText = "";
         hasPendingDraft = false;
-        if (!boundDoc.isSealed() && boundDoc.replaceAll(tags, "parse", true)) {
-            onDocumentSynced.run();
+        if (boundDoc != null && !boundDoc.isSealed() && boundDoc.replaceAll(tags, "parse", true)) {
+            onDocumentSynced.accept(boundDoc);
         }
     }
 
@@ -714,10 +726,11 @@ public final class HexParseEditorPanel implements IdeComponent, IdeSession.Liste
             return;
         }
         if (Platform.isModLoaded("hexparse")) {
-            int req = ++latestRequestId;
+            int req = requestGuard.beginParseToIotas(boundDoc, session.syncEpoch());
             session.network().requestIdeParseToIotas(req, boundDoc.pageIndex(), code);
             return;
         }
+        requestGuard.invalidate();
         List<CompoundTag> parsed = parseOfflineFallback(code);
         if (parsed == null) {
             errorLine = 1;
@@ -728,7 +741,7 @@ public final class HexParseEditorPanel implements IdeComponent, IdeSession.Liste
         errorText = "";
         hasPendingDraft = false;
         if (boundDoc.replaceAll(parsed, "parse", true)) {
-            onDocumentSynced.run();
+            onDocumentSynced.accept(boundDoc);
         }
     }
 

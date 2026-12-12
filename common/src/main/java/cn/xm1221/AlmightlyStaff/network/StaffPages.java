@@ -182,6 +182,7 @@ public final class StaffPages {
     private static final String KEY_SELECTED_PAGE = "page_idx";
     private static final String KEY_SEALED = "sealed_pages";
     public static final String KEY_STAFF_UUID = "staff_uuid";
+    public static final String KEY_STAFF_REVISION = "staff_rev";
 
     /** 读取法杖 UUID；缺失时返回空串。 */
     public static String getStaffUuid(CompoundTag root) {
@@ -203,6 +204,27 @@ public final class StaffPages {
         String created = UUID.randomUUID().toString();
         root.putString(KEY_STAFF_UUID, created);
         return created;
+    }
+
+    /** 读取法杖页结构版本号（OP_REORDER / OP_DELETE 递增），用于拒绝过期写回。 */
+    public static int revision(CompoundTag root) {
+        if (root == null || !root.contains(KEY_STAFF_REVISION, Tag.TAG_INT)) {
+            return 0;
+        }
+        return Math.max(0, root.getInt(KEY_STAFF_REVISION));
+    }
+
+    /** 递增法杖页结构版本号。 */
+    public static int bumpRevision(CompoundTag root) {
+        if (root == null) {
+            return 0;
+        }
+        int next = revision(root) + 1;
+        if (next <= 0) {
+            next = 1;
+        }
+        root.putInt(KEY_STAFF_REVISION, next);
+        return next;
     }
 
     /**
@@ -401,6 +423,7 @@ public final class StaffPages {
         clearSealed(root, pageIndex);
         prune(root, KEY_PAGES);
         prune(root, KEY_PAGE_NAMES);
+        bumpRevision(root);
         return Result.OK;
     }
 
@@ -479,6 +502,7 @@ public final class StaffPages {
             }
             setRawName(root, slot, names.get(i));
         }
+        bumpRevision(root);
         return new Reorder(Result.OK, slots.get(insertPos));
     }
 
@@ -497,6 +521,10 @@ public final class StaffPages {
             return "";
         }
         return ensureStaffUuid(stack.getOrCreateTag());
+    }
+
+    public static int revision(ItemStack stack) {
+        return revision(rootOf(stack));
     }
 
     public static boolean exists(ItemStack stack, int pageIndex) {

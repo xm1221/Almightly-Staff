@@ -2,27 +2,24 @@ package cn.xm1221.AlmightlyStaff.gui.ide.tool;
 
 import at.petrak.hexcasting.api.casting.iota.IotaType;
 import at.petrak.hexcasting.api.casting.iota.PatternIota;
-import cn.xm1221.AlmightlyStaff.gui.StaffBookData;
 import cn.xm1221.AlmightlyStaff.gui.ide.core.Bounds;
 import cn.xm1221.AlmightlyStaff.gui.ide.core.FocusManager;
 import cn.xm1221.AlmightlyStaff.gui.ide.core.IdeComponent;
 import cn.xm1221.AlmightlyStaff.gui.ide.core.IdeScissor;
 import cn.xm1221.AlmightlyStaff.gui.ide.core.IdeTheme;
+import cn.xm1221.AlmightlyStaff.gui.ide.editor.PatternTooltipRenderer;
 import cn.xm1221.AlmightlyStaff.gui.ide.model.IdeSession;
 import cn.xm1221.AlmightlyStaff.gui.ide.model.SpellDocument;
 import cn.xm1221.AlmightlyStaff.spell.PatternCatalogEntry;
 import cn.xm1221.AlmightlyStaff.spell.PatternRef;
 import cn.xm1221.AlmightlyStaff.spell.StaffHex;
 import com.mojang.blaze3d.vertex.PoseStack;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.font.TextFieldHelper;
-import net.minecraft.locale.Language;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
@@ -210,64 +207,11 @@ public final class PatternCatalogPanel implements IdeComponent {
         }
         int row = rowAt(mouseX, mouseY);
         if (row < 0) return;
-        drawCatalogTooltip(g, font, filtered.get(row), mouseX, mouseY);
-    }
-
-    private void drawCatalogTooltip(GuiGraphics g, Font font, PatternCatalogEntry entry, int mx, int my) {
-        PatternRef pattern = entry.pattern();
-        String summary = patternSummary(pattern);
-        String desc = patternDescription(pattern);
-        PoseStack ps = g.pose();
-        ps.pushPose();
-        ps.translate(0.0F, 0.0F, 600.0F);
-        try {
-            int previewSize = 36;
-            int tooltipW = 220;
-            int textW = tooltipW - previewSize - 22;
-            List<FormattedCharSequence> nameLines = font.split(entry.displayName(), textW);
-            List<FormattedCharSequence> sumLines = summary.isEmpty() ? List.of()
-                : font.split(Component.literal(summary).withStyle(ChatFormatting.GRAY), textW);
-            List<FormattedCharSequence> descLines = desc.isEmpty() ? List.of()
-                : font.split(Component.literal(desc).withStyle(ChatFormatting.GRAY), textW);
-            int lineH = 10;
-            int tooltipH = Math.max(previewSize + 14, 14 + (nameLines.size() + sumLines.size() + descLines.size()) * lineH);
-            int sw = Minecraft.getInstance().getWindow().getGuiScaledWidth();
-            int sh = Minecraft.getInstance().getWindow().getGuiScaledHeight();
-            int tx = mx + 12;
-            int ty = my + 12;
-            if (tx + tooltipW > sw) tx = Math.max(4, mx - tooltipW - 12);
-            if (ty + tooltipH > sh) ty = Math.max(4, sh - tooltipH - 6);
-            IdeTheme.drawNineSlice(g, tx, ty, tooltipW, tooltipH, IdeTheme.NineSlice.POPUP);
-            if (!pattern.signature().isBlank()) {
-                StaffHex.renderPattern(pattern, ps, tx + 6, ty + 6, previewSize);
-            }
-            int textX = tx + previewSize + 12;
-            int textY = ty + 6;
-            for (var c : nameLines) { g.drawString(font, c, textX, textY, IdeTheme.TEXT_MAIN, false); textY += lineH; }
-            for (var c : sumLines) { g.drawString(font, c, textX, textY, IdeTheme.TEXT_MUTED, false); textY += lineH; }
-            for (var c : descLines) { g.drawString(font, c, textX, textY, IdeTheme.TEXT_MUTED, false); textY += lineH; }
-        } finally {
-            ps.popPose();
-        }
-    }
-
-    private static String patternSummary(PatternRef pattern) {
-        String id = pattern.actionId();
-        if (id.isEmpty() || pattern.signature().isBlank()) return "";
-        StaffBookData.Entry book = StaffBookData.get(id);
-        return book != null ? book.args() : "";
-    }
-
-    private static String patternDescription(PatternRef pattern) {
-        String id = pattern.actionId();
-        if (id.isEmpty() || pattern.signature().isBlank()) return "";
-        StaffBookData.Entry book = StaffBookData.get(id);
-        if (book != null && !book.descKey().isEmpty()) {
-            Language lang = Language.getInstance();
-            String raw = lang.has(book.descKey()) ? lang.getOrDefault(book.descKey(), "") : book.descKey();
-            return StaffBookData.clean(raw);
-        }
-        return "";
+        PatternCatalogEntry entry = filtered.get(row);
+        PatternTooltipRenderer.render(
+            g, font, entry.pattern(), entry.displayName(),
+            entry.kind() == PatternCatalogEntry.Kind.PER_WORLD, mouseX, mouseY
+        );
     }
 
     @Override

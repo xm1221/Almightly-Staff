@@ -15,12 +15,14 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Hex Casting 桥接：图案目录加载 + 图案渲染 + PatternRef 转换。
@@ -109,6 +111,95 @@ public final class StaffHex {
         return new PatternRef("", dir, sig);
     }
 
+    /**
+     * 仅用于展示/查询手册的图案解析：保留实际绘制的起始方向与签名，按以下优先级解析 actionId：
+     * 1) 非 per-world 注册动作（先精确方向+签名，再忽略起始方向按角度签名匹配）
+     * 2) 服务端按当前世界 {@code ScrungledPatternsSave} 解析出的正确笔顺卓越法术映射（sig -> actionId）
+     * 3) 目录中已有固定签名的条目（涵盖已学习的 per-world 卓越法术）
+     * 4) SpecialHandler（簿记员之策略、数字字面量及附属扩展）
+     * 5) 内置元图案（escape/open_paren/close_paren/undo）
+     */
+    public static PatternRef resolveForDisplay(HexPattern pattern, @Nullable Collection<PatternCatalogEntry> catalog) {
+        return resolveForDisplay(pattern, catalog, null);
+    }
+
+    public static PatternRef resolveForDisplay(HexPattern pattern,
+                                               @Nullable Collection<PatternCatalogEntry> catalog,
+                                               @Nullable Map<String, String> resolvedPerWorldBySig) {
+        String dir = pattern.getStartDir().name();
+        String sig = pattern.anglesSignature();
+        Registry<ActionRegistryEntry> registry = actionRegistry();
+        String fallbackId = null;
+        for (ActionRegistryEntry entry : registry) {
+            try {
+                var rkOpt = registry.getResourceKey(entry);
+                if (rkOpt.isEmpty()) continue;
+                var rk = rkOpt.get();
+                if (registry.getHolderOrThrow(rk).is(TagKey.create(registry.key(), PER_WORLD_TAG))) continue;
+                HexPattern proto = entry.prototype();
+                if (!proto.anglesSignature().equals(sig)) continue;
+                ResourceLocation id = registry.getKey(entry);
+                if (id == null) continue;
+                if (proto.getStartDir() == pattern.getStartDir()) {
+                    return new PatternRef(id.toString(), dir, sig);
+                }
+                if (fallbackId == null) fallbackId = id.toString();
+            } catch (Exception ignored) { }
+        }
+        if (fallbackId != null) return new PatternRef(fallbackId, dir, sig);
+
+        if (resolvedPerWorldBySig != null) {
+            String worldActionId = resolvedPerWorldBySig.get(sig);
+            if (worldActionId != null && !worldActionId.isEmpty()) {
+                return new PatternRef(worldActionId, dir, sig);
+            }
+        }
+
+        if (catalog != null) {
+            for (PatternCatalogEntry entry : catalog) {
+                PatternRef ref = entry.pattern();
+                if (!ref.signature().isBlank() && ref.signature().equals(sig) && !ref.actionId().isEmpty()) {
+                    return new PatternRef(ref.actionId(), dir, sig);
+                }
+            }
+        }
+
+        try {
+            var shReg = IXplatAbstractions.INSTANCE.getSpecialHandlerRegistry();
+            for (var key : shReg.registryKeySet()) {
+                var factory = shReg.get(key);
+                if (factory == null) continue;
+                try {
+                    if (factory.tryMatch(pattern, null) != null) {
+                        return new PatternRef(key.location().toString(), dir, sig);
+                    }
+                } catch (Exception ignored) { }
+            }
+        } catch (Exception ignored) { }
+
+        if (isNumberLiteralSignature(sig)) {
+            return new PatternRef("hexcasting:number", dir, sig);
+        }
+
+        for (MetaPattern meta : META_PATTERNS) {
+            if (meta.signature.equals(sig)) {
+                return new PatternRef(meta.actionId, dir, sig);
+            }
+        }
+        return new PatternRef("", dir, sig);
+    }
+
+    public static boolean isNumberLiteralSignature(@Nullable String sig) {
+        if (sig == null || !(sig.startsWith("aqaa") || sig.startsWith("dedd"))) return false;
+        for (int i = 4; i < sig.length(); i++) {
+            switch (sig.charAt(i)) {
+                case 'w', 'q', 'e', 'a', 'd', 's' -> { }
+                default -> { return false; }
+            }
+        }
+        return true;
+    }
+
     /** 把 PatternRef 还原为 HexPattern。 */
     public static HexPattern patternFor(PatternRef ref) {
         HexDir dir = dirFor(ref.startDirection());
@@ -121,11 +212,14 @@ public final class StaffHex {
             HexPattern pattern = patternFor(ref);
             PatternColors colors = PatternColors.READABLE_SCROLL_COLORS;
             ps.pushPose();
-            ps.translate(x, y, 100.0F);
-            ps.scale(size, size, 1.0F);
-            PatternRenderer.renderPattern(pattern, ps, WorldlyPatternRenderHelpers.READABLE_SCROLL_SETTINGS,
-                colors, 0.0D, 512);
-            ps.popPose();
+            try {
+                ps.translate(x, y, 100.0F);
+                ps.scale(size, size, 1.0F);
+                PatternRenderer.renderPattern(pattern, ps, WorldlyPatternRenderHelpers.READABLE_SCROLL_SETTINGS,
+                    colors, 0.0D, 512);
+            } finally {
+                ps.popPose();
+            }
             return true;
         } catch (RuntimeException e) {
             return false;

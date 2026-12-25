@@ -9,6 +9,7 @@ import at.petrak.hexcasting.api.casting.iota.ListIota;
 import at.petrak.hexcasting.api.casting.iota.PatternIota;
 import at.petrak.hexcasting.api.casting.math.HexPattern;
 import at.petrak.hexcasting.common.msgs.MsgNewSpiralPatternsS2C;
+import at.petrak.hexcasting.server.ScrungledPatternsSave;
 import at.petrak.hexcasting.xplat.IXplatAbstractions;
 import cn.xm1221.AlmightlyStaff.AlmightlyStaffMod;
 import cn.xm1221.AlmightlyStaff.items.ItemAlmightlyStaff;
@@ -24,12 +25,15 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -58,6 +62,8 @@ public class ModNetworking {
         CHANNEL.register(MsgStaffPageWriteC2S.class, MsgStaffPageWriteC2S::encode, MsgStaffPageWriteC2S::decode, MsgStaffPageWriteC2S::handle);
         CHANNEL.register(MsgStaffGreatSpellCheckC2S.class, MsgStaffGreatSpellCheckC2S::encode, MsgStaffGreatSpellCheckC2S::decode, MsgStaffGreatSpellCheckC2S::handle);
         CHANNEL.register(MsgStaffGreatSpellCheckS2C.class, MsgStaffGreatSpellCheckS2C::encode, MsgStaffGreatSpellCheckS2C::decode, MsgStaffGreatSpellCheckS2C::handle);
+        CHANNEL.register(MsgStaffResolvePatternsC2S.class, MsgStaffResolvePatternsC2S::encode, MsgStaffResolvePatternsC2S::decode, MsgStaffResolvePatternsC2S::handle);
+        CHANNEL.register(MsgStaffResolvePatternsS2C.class, MsgStaffResolvePatternsS2C::encode, MsgStaffResolvePatternsS2C::decode, MsgStaffResolvePatternsS2C::handle);
         CHANNEL.register(MsgStaffCastClearStackC2S.class, MsgStaffCastClearStackC2S::encode, MsgStaffCastClearStackC2S::decode, MsgStaffCastClearStackC2S::handle);
         // ---- IDE 双向 HexParse ----
         CHANNEL.register(MsgIdeParseToCodeC2S.class, MsgIdeParseToCodeC2S::encode, MsgIdeParseToCodeC2S::decode, MsgIdeParseToCodeC2S::handle);
@@ -513,6 +519,78 @@ public class ModNetworking {
             Minecraft.getInstance().execute(() -> {
                 var s = Minecraft.getInstance().screen;
                 if (s instanceof StaffSyncReceiver scr) scr.onGreatSpellCheck(m.actionId, m.usable, m.signature, m.startDir);
+            });
+        }
+    }
+    /**
+     * 按当前世界 {@link ScrungledPatternsSave} 解析书页中已存在图案的正确笔顺（与 Hex Casting 本体匹配规则一致），
+     * 仅校验客户端上送的签名，不会向客户端泄露未发现的卓越法术。
+     */
+    public static final int MAX_RESOLVE_SIGNATURES = 256;
+
+    public record MsgStaffResolvePatternsC2S(List<String> signatures) {
+        public static void encode(MsgStaffResolvePatternsC2S m, FriendlyByteBuf b) {
+            List<String> list = m.signatures == null ? List.of() : m.signatures;
+            int n = Math.min(list.size(), MAX_RESOLVE_SIGNATURES);
+            b.writeInt(n);
+            for (int i = 0; i < n; i++) {
+                String sig = list.get(i);
+                b.writeUtf(sig == null ? "" : sig, 512);
+            }
+        }
+        public static MsgStaffResolvePatternsC2S decode(FriendlyByteBuf b) {
+            int n = Math.max(0, Math.min(b.readInt(), MAX_RESOLVE_SIGNATURES));
+            List<String> list = new ArrayList<>(n);
+            for (int i = 0; i < n; i++) list.add(b.readUtf(512));
+            return new MsgStaffResolvePatternsC2S(list);
+        }
+        public static void handle(MsgStaffResolvePatternsC2S m, Supplier<dev.architectury.networking.NetworkManager.PacketContext> ctx) {
+            var s = ctx.get().getPlayer() instanceof ServerPlayer sp ? sp : null;
+            if (s == null) return;
+            ctx.get().queue(() -> {
+                if (s.getServer() == null || m.signatures == null || m.signatures.isEmpty()) return;
+                ServerLevel overworld = s.getServer().overworld();
+                ScrungledPatternsSave save = ScrungledPatternsSave.open(overworld);
+                Map<String, String> resolved = new HashMap<>();
+                for (String sig : m.signatures) {
+                    if (sig == null || sig.isEmpty()) continue;
+                    ScrungledPatternsSave.PerWorldEntry entry = save.lookup(sig);
+                    if (entry != null) {
+                        resolved.put(sig, entry.key().location().toString());
+                    }
+                }
+                if (!resolved.isEmpty()) {
+                    CHANNEL.sendToPlayer(s, new MsgStaffResolvePatternsS2C(resolved));
+                }
+            });
+        }
+    }
+    public record MsgStaffResolvePatternsS2C(Map<String, String> resolved) {
+        public static void encode(MsgStaffResolvePatternsS2C m, FriendlyByteBuf b) {
+            Map<String, String> map = m.resolved == null ? Map.of() : m.resolved;
+            int n = Math.min(map.size(), MAX_RESOLVE_SIGNATURES);
+            b.writeInt(n);
+            int written = 0;
+            for (Map.Entry<String, String> e : map.entrySet()) {
+                if (written++ >= n) break;
+                b.writeUtf(e.getKey() == null ? "" : e.getKey(), 512);
+                b.writeUtf(e.getValue() == null ? "" : e.getValue(), 256);
+            }
+        }
+        public static MsgStaffResolvePatternsS2C decode(FriendlyByteBuf b) {
+            int n = Math.max(0, Math.min(b.readInt(), MAX_RESOLVE_SIGNATURES));
+            Map<String, String> map = new HashMap<>();
+            for (int i = 0; i < n; i++) {
+                String sig = b.readUtf(512);
+                String actionId = b.readUtf(256);
+                if (!sig.isEmpty() && !actionId.isEmpty()) map.put(sig, actionId);
+            }
+            return new MsgStaffResolvePatternsS2C(map);
+        }
+        public static void handle(MsgStaffResolvePatternsS2C m, Supplier<dev.architectury.networking.NetworkManager.PacketContext> ctx) {
+            Minecraft.getInstance().execute(() -> {
+                var s = Minecraft.getInstance().screen;
+                if (s instanceof StaffSyncReceiver scr) scr.onPatternsResolved(m.resolved);
             });
         }
     }

@@ -1,7 +1,9 @@
 package cn.xm1221.AlmightlyStaff.gui.ide.model;
 
+import at.petrak.hexcasting.api.casting.iota.Iota;
 import at.petrak.hexcasting.api.casting.iota.IotaType;
 import at.petrak.hexcasting.api.casting.iota.PatternIota;
+import at.petrak.hexcasting.common.lib.hex.HexIotaTypes;
 import cn.xm1221.AlmightlyStaff.gui.ide.core.ToastOverlay;
 import cn.xm1221.AlmightlyStaff.network.ModNetworking;
 import cn.xm1221.AlmightlyStaff.network.StaffNetworkBridge;
@@ -51,6 +53,8 @@ public final class IdeSession {
     private final TreeMap<Integer, SpellDocument> documents = new TreeMap<>();
     private final List<ModNetworking.PageData> pendingChunks = new ArrayList<>();
     private final Map<String, PatternRef> learnedPerWorld = new HashMap<>();
+    private final Map<String, String> resolvedPerWorldBySig = new HashMap<>();
+    private final Set<String> queriedPerWorldSigs = new HashSet<>();
     private final List<CompoundTag> clipboard = new ArrayList<>();
     private final List<Listener> listeners = new ArrayList<>();
 
@@ -141,6 +145,46 @@ public final class IdeSession {
         return catalog;
     }
 
+    public Map<String, String> resolvedPerWorldBySig() {
+        return Collections.unmodifiableMap(resolvedPerWorldBySig);
+    }
+
+    public void onPatternsResolved(Map<String, String> resolved) {
+        if (resolved == null || resolved.isEmpty()) return;
+        for (Map.Entry<String, String> e : resolved.entrySet()) {
+            String sig = e.getKey();
+            String actionId = e.getValue();
+            if (sig != null && !sig.isEmpty() && actionId != null && !actionId.isEmpty()) {
+                resolvedPerWorldBySig.put(sig, actionId);
+            }
+        }
+    }
+
+    public void requestResolveForDocuments(Collection<SpellDocument> docs) {
+        if (docs == null || docs.isEmpty()) return;
+        List<String> toQuery = new ArrayList<>();
+        for (SpellDocument doc : docs) {
+            if (doc == null) continue;
+            for (CompoundTag tag : doc.iotasView()) {
+                try {
+                    if (IotaType.getTypeFromTag(tag) != HexIotaTypes.PATTERN) continue;
+                    Iota iota = IotaType.deserialize(tag, null);
+                    if (!(iota instanceof PatternIota pi)) continue;
+                    String sig = pi.getPattern().anglesSignature();
+                    if (sig.isEmpty() || queriedPerWorldSigs.contains(sig)) continue;
+                    PatternRef ref = StaffHex.resolveForDisplay(pi.getPattern(), catalog, resolvedPerWorldBySig);
+                    if (ref.actionId().isEmpty() && queriedPerWorldSigs.add(sig)) {
+                        toQuery.add(sig);
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        if (!toQuery.isEmpty()) {
+            network.resolvePatternSignatures(toQuery);
+        }
+    }
+
     public Collection<SpellDocument> documents() {
         return documents.values();
     }
@@ -219,6 +263,7 @@ public final class IdeSession {
         documents.keySet().removeIf(k -> !incomingIds.contains(k));
         reloadCatalog();
         workspace.sanitize(documents.keySet());
+        requestResolveForDocuments(documents.values());
         for (Listener l : List.copyOf(listeners)) {
             l.onFullSync(focusPage);
         }
@@ -250,6 +295,12 @@ public final class IdeSession {
             }
         }
         workspace.sanitize(documents.keySet());
+        List<SpellDocument> updatedDocs = new ArrayList<>();
+        for (ModNetworking.PageData p : updated) {
+            SpellDocument d = documents.get(p.pageIndex());
+            if (d != null) updatedDocs.add(d);
+        }
+        requestResolveForDocuments(updatedDocs);
         for (Listener l : List.copyOf(listeners)) {
             l.onPagesUpdated(focusPage, removedList);
         }
@@ -259,6 +310,7 @@ public final class IdeSession {
         if (doc == null || doc.isSealed()) return;
         network.sendPageWrite(doc.pageIndex(), doc.copyIotas(), serverRevision);
         doc.markSaved();
+        requestResolveForDocuments(List.of(doc));
     }
 
     public void saveAllDirty() {

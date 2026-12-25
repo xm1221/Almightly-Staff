@@ -45,6 +45,16 @@ public final class ArchitecturyNetworkBridge implements StaffNetworkBridge {
     }
 
     @Override
+    public void resolvePatternSignatures(List<String> signatures) {
+        if (signatures == null || signatures.isEmpty()) return;
+        for (int i = 0; i < signatures.size(); i += ModNetworking.MAX_RESOLVE_SIGNATURES) {
+            int end = Math.min(signatures.size(), i + ModNetworking.MAX_RESOLVE_SIGNATURES);
+            ModNetworking.CHANNEL.sendToServer(
+                new ModNetworking.MsgStaffResolvePatternsC2S(List.copyOf(signatures.subList(i, end))));
+        }
+    }
+
+    @Override
     public void clearCastStack() {
         ModNetworking.CHANNEL.sendToServer(new ModNetworking.MsgStaffCastClearStackC2S());
     }

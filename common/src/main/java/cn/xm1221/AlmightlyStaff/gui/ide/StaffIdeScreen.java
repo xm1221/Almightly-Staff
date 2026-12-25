@@ -52,6 +52,7 @@ import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 万法之杖现代停靠式法术 IDE 主界面（Minecraft 1.20.1 Common）。
@@ -311,6 +312,11 @@ public final class StaffIdeScreen extends Screen implements StaffSyncReceiver, I
     public void onGreatSpellCheck(String actionId, boolean usable, String signature, String startDir) {
         session.onGreatSpellCheck(actionId, usable, signature, startDir);
         catalogPanel.refreshFilter();
+    }
+
+    @Override
+    public void onPatternsResolved(Map<String, String> resolvedBySignature) {
+        session.onPatternsResolved(resolvedBySignature);
     }
 
     @Override

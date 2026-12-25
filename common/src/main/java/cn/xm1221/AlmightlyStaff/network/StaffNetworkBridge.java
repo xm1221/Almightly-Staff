@@ -20,5 +20,8 @@ public interface StaffNetworkBridge {
 
     void checkGreatSpell(String actionId, int targetSlot);
 
+    default void resolvePatternSignatures(List<String> signatures) {
+    }
+
     void clearCastStack();
 }

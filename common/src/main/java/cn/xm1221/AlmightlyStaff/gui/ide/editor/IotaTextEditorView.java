@@ -13,6 +13,8 @@ import cn.xm1221.AlmightlyStaff.gui.ide.core.IdeScissor;
 import cn.xm1221.AlmightlyStaff.gui.ide.core.IdeTheme;
 import cn.xm1221.AlmightlyStaff.gui.ide.model.IdeSession;
 import cn.xm1221.AlmightlyStaff.gui.ide.model.SpellDocument;
+import cn.xm1221.AlmightlyStaff.spell.PatternRef;
+import cn.xm1221.AlmightlyStaff.spell.StaffHex;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -453,7 +455,23 @@ public final class IotaTextEditorView implements IdeComponent {
         int hover = lastLayout.tokenAt(mouseX - padX, mouseY - padY + st.scrollY);
         if (hover < 0 || hover >= doc.size()) return;
         CompoundTag tag = doc.iotasView().get(hover);
-        g.renderTooltip(Minecraft.getInstance().font, IotaType.getDisplay(tag), mouseX, mouseY);
+        Font font = Minecraft.getInstance().font;
+        if (IotaType.getTypeFromTag(tag) == HexIotaTypes.PATTERN) {
+            try {
+                Iota iota = IotaType.deserialize(tag, null);
+                if (iota instanceof PatternIota pi) {
+                    PatternRef ref = StaffHex.resolveForDisplay(
+                        pi.getPattern(), session.catalog(), session.resolvedPerWorldBySig());
+                    Component title = StaffHex.patternDisplayName(ref);
+                    if (title == null) title = IotaType.getDisplay(tag);
+                    boolean isPerWorld = !ref.actionId().isEmpty() && StaffHex.isPerWorldAction(ref.actionId());
+                    PatternTooltipRenderer.render(g, font, ref, title, isPerWorld, mouseX, mouseY);
+                    return;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        g.renderTooltip(font, IotaType.getDisplay(tag), mouseX, mouseY);
     }
 
     @Override

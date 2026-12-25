@@ -3,6 +3,7 @@ package cn.xm1221.AlmightlyStaff.network;
 import net.minecraft.nbt.CompoundTag;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 客户端同步回包接收接口，供 {@link cn.xm1221.AlmightlyStaff.gui.StaffLibScreen} 与
@@ -20,5 +21,8 @@ public interface StaffSyncReceiver {
 
     default void onIdeParseToIotas(int requestId, int pageIndex, boolean ok,
                                    List<CompoundTag> iotaTags, String error, int errorLine) {
+    }
+
+    default void onPatternsResolved(Map<String, String> resolvedBySignature) {
     }
 }

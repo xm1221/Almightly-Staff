@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.0.6.12
+
+### Added
+
+- Shared `PatternTooltipRenderer` for ASCode pattern hover cards showing enlarged pattern preview, localized name, stack signature (`in -> out`), and Patchouli manual description across both `IotaTextEditorView` and `PatternCatalogPanel`.
+- Server-side `ScrungledPatternsSave` resolution packets (`MsgStaffResolvePatternsC2S` / `MsgStaffResolvePatternsS2C`) so great spells (per-world patterns) drawn with the correct stroke order on staff pages display their name and manual description directly without requiring `hexparse` or leaking undiscovered patterns.
+
+### Fixed
+
+- `StaffBookData` now also indexes `hexcasting:manual_pattern` pages (covering `mask`, `number`, and `const/vec/*`), maps `const/vec/[pn][xyz]` to `const/vec/[xyz]`, refreshes on language switch, preserves paragraph/list breaks in `clean()`, and fixes `Entry.args()` returning `"->"` when both sides are empty.
+- `StaffHex.resolveForDisplay()` matches normal patterns ignoring start direction, skips dummy per-world prototypes, and resolves `SpecialHandler` actions; `renderPattern()` now pops the `PoseStack` in a `finally` block.
+
 ## 0.0.6.11
 
 ### Fixed

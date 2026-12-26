@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.0.6.13
+
+### Added
+
+- Optional cross-mod integration with Abandoned Greatwork (Tianwen & Notes embedded sub-windows, two-way iota/pattern transfer, right-click lookup in Tianwen & send to Notes, and dedicated embedded Patchouli sub-window when jumping from Tianwen or Notes).
+- Optional cross-mod integration with MieHex:Revolution (`ImportsManagerPanel` Sigils panel with inline miniature hex-grid drawing, unified value picker, and standalone engraved-staff raw-iota page persistence via `MsgStaffPageWriteRawC2S`).
+- Dynamic animated **Rainbow** (`rainbow`) theme preset in ASCode and client appearance settings.
+- Added Patchouli manual documentation page for the Cast & Collect feature (`hexcasting.page.almightly_staff.6`).
+
+### Fixed
+
+- Added `MixinGuiGraphics` scissor coordinate transform for embedded external screens (`EmbeddedScreenHost`) and clean footer auto-hiding.
+- Fixed Fabric & Forge Architectury dev runtime dependencies (`runClient` / `runServer`) with optional sibling local mod loading.
+
 ## 0.0.6.12
 
 ### Added

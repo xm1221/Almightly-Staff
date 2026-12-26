@@ -353,7 +353,8 @@ public final class DockWorkspace {
         WindowDef def = registry.get(windowId);
         if (def == null) return;
         FloatingWindow fw = new FloatingWindow(
-            windowId, def.title(), def.icon(), windowId.startsWith("note:"),
+            windowId, def.title(), def.icon(),
+            windowId.startsWith("note:") || windowId.startsWith("ext:") || "imports_manager".equals(windowId),
             def.content(), fb, def.minW(), def.minH(),
             () -> minimizeWindow(windowId),
             () -> closeWindow(windowId)
@@ -369,7 +370,7 @@ public final class DockWorkspace {
         return switch (windowId) {
             case "page_tree", "hex_grid" -> DockNode.DropZone.LEFT;
             case "hex_parse", "sequence_grid" -> DockNode.DropZone.BOTTOM;
-            case "iota_text", "pattern_catalog", "cast_collect" -> DockNode.DropZone.RIGHT;
+            case "iota_text", "pattern_catalog", "cast_collect", "imports_manager" -> DockNode.DropZone.RIGHT;
             default -> DockNode.DropZone.CENTER;
         };
     }

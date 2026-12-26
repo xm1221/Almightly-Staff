@@ -79,6 +79,14 @@ class ClientConfigAndSnapTest {
         assertEquals(0, AlmightlyStaffClientConfig.get().windowSnapDistance());
         assertEquals(IdeTheme.ThemePreset.EMERALD, AlmightlyStaffClientConfig.get().resolvedTheme());
         assertEquals(AlmightlyStaffClientConfig.MAX_BORDER_THICKNESS, AlmightlyStaffClientConfig.get().borderThickness());
+
+        // Rainbow dynamic theme resolves and produces opaque HSV colors
+        AlmightlyStaffClientConfig.get().setTheme(IdeTheme.ThemePreset.RAINBOW);
+        AlmightlyStaffClientConfig.saveTo(cfgPath);
+        AlmightlyStaffClientConfig.loadFrom(cfgPath);
+        assertEquals(IdeTheme.ThemePreset.RAINBOW, AlmightlyStaffClientConfig.get().resolvedTheme());
+        assertTrue(IdeTheme.isRainbowActive());
+        assertEquals(0xFF000000, IdeTheme.hsvToArgb(0.25f, 0.8f, 0.95f, 0xFF) & 0xFF000000);
     }
 
     @Test

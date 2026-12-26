@@ -37,6 +37,8 @@
     "mielib": ">=0.0.3"
   },
   "suggests": {
-    "hexparse": "*"
+    "hexparse": "*",
+    "abadoned_greatwork": "*",
+    "miehex_revolution": "*"
   }
 }

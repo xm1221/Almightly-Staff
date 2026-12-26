@@ -60,6 +60,7 @@ public class ModNetworking {
         CHANNEL.register(MsgStaffLibSyncS2C.class, MsgStaffLibSyncS2C::encode, MsgStaffLibSyncS2C::decode, MsgStaffLibSyncS2C::handle);
         CHANNEL.register(MsgStaffPageOpC2S.class, MsgStaffPageOpC2S::encode, MsgStaffPageOpC2S::decode, MsgStaffPageOpC2S::handle);
         CHANNEL.register(MsgStaffPageWriteC2S.class, MsgStaffPageWriteC2S::encode, MsgStaffPageWriteC2S::decode, MsgStaffPageWriteC2S::handle);
+        CHANNEL.register(MsgStaffPageWriteRawC2S.class, MsgStaffPageWriteRawC2S::encode, MsgStaffPageWriteRawC2S::decode, MsgStaffPageWriteRawC2S::handle);
         CHANNEL.register(MsgStaffGreatSpellCheckC2S.class, MsgStaffGreatSpellCheckC2S::encode, MsgStaffGreatSpellCheckC2S::decode, MsgStaffGreatSpellCheckC2S::handle);
         CHANNEL.register(MsgStaffGreatSpellCheckS2C.class, MsgStaffGreatSpellCheckS2C::encode, MsgStaffGreatSpellCheckS2C::decode, MsgStaffGreatSpellCheckS2C::handle);
         CHANNEL.register(MsgStaffResolvePatternsC2S.class, MsgStaffResolvePatternsC2S::encode, MsgStaffResolvePatternsC2S::decode, MsgStaffResolvePatternsC2S::handle);
@@ -202,13 +203,16 @@ public class ModNetworking {
 
     // ==================== 法术库（页同步） ====================
     /** 页操作消息的 op 取值。 */
-    public static final int OP_NEW = 0, OP_DUPLICATE = 1, OP_DELETE = 2, OP_REORDER = 3, OP_RENAME = 4, OP_SELECT = 5;
+    public static final int OP_NEW = 0, OP_DUPLICATE = 1, OP_DELETE = 2, OP_REORDER = 3, OP_RENAME = 4, OP_SELECT = 5, OP_NEW_IMPORTS = 6;
 
     /**
      * 单页数据。空页（名字与内容都空）也是合法的一页：页的存在由 {@code pages} 里的 key 决定，
      * 不再用"空页 = 已删除"的隐式约定。
      */
-    public record PageData(int pageIndex, String name, List<CompoundTag> iotas, boolean sealed) {
+    public record PageData(int pageIndex, String name, List<CompoundTag> iotas, boolean sealed, boolean rawSingleIota) {
+        public PageData(int pageIndex, String name, List<CompoundTag> iotas, boolean sealed) {
+            this(pageIndex, name, iotas, sealed, false);
+        }
         public PageData { iotas = iotas == null ? new ArrayList<>() : new ArrayList<>(iotas); }
     }
 
@@ -230,7 +234,8 @@ public class ModNetworking {
     /** 构造单个页的 PageData（空页也返回，客户端按页号合并）。 */
     private static PageData buildPage(ItemStack stack, int pageIndex) {
         return new PageData(pageIndex, StaffPages.name(stack, pageIndex),
-            StaffPages.contentTags(stack, pageIndex), StaffPages.isSealed(stack, pageIndex));
+            StaffPages.contentTags(stack, pageIndex), StaffPages.isSealed(stack, pageIndex),
+            StaffPages.isRawSingleIota(stack, pageIndex));
     }
 
     /** 全量构造：按 {@link StaffPages#indices} 枚举，空页也在内。 */
@@ -247,6 +252,7 @@ public class ModNetworking {
             tmp.writeInt(p.pageIndex());
             tmp.writeUtf(p.name());
             tmp.writeBoolean(p.sealed());
+            tmp.writeBoolean(p.rawSingleIota());
             tmp.writeInt(p.iotas().size());
             for (CompoundTag t : p.iotas()) if (t != null) tmp.writeNbt(t);
             return tmp.readableBytes();
@@ -333,7 +339,7 @@ public class ModNetworking {
         public static void encode(MsgStaffLibSyncS2C m, FriendlyByteBuf b) {
             b.writeInt(m.pages.size());
             for (PageData p : m.pages) {
-                b.writeInt(p.pageIndex); b.writeUtf(p.name); b.writeBoolean(p.sealed);
+                b.writeInt(p.pageIndex); b.writeUtf(p.name); b.writeBoolean(p.sealed); b.writeBoolean(p.rawSingleIota);
                 b.writeInt(p.iotas.size());
                 for (CompoundTag t : p.iotas) if (t != null) b.writeNbt(t);
             }
@@ -352,12 +358,13 @@ public class ModNetworking {
             int n = b.readInt(); List<PageData> pages = new ArrayList<>();
             for (int i = 0; i < n; i++) {
                 int idx = b.readInt(); String name = b.readUtf(); boolean sealed = b.readBoolean();
+                boolean rawSingle = b.readBoolean();
                 int c = b.readInt(); List<CompoundTag> iotas = new ArrayList<>();
                 for (int j = 0; j < c; j++) {
                     CompoundTag tag = b.readNbt();
                     if (tag != null) iotas.add(tag);
                 }
-                pages.add(new PageData(idx, name, iotas, sealed));
+                pages.add(new PageData(idx, name, iotas, sealed, rawSingle));
             }
             int castPage = b.readInt();
             int focusPage = b.readInt();
@@ -450,6 +457,24 @@ public class ModNetworking {
                     StaffPages.select(st, m.a);
                     sendIncremental(s, st, "", 0, List.of());
                 }
+                case OP_NEW_IMPORTS -> {
+                    int idx = StaffPages.lowestFree(st);
+                    if (idx < 0) { sendIncremental(s, st, "page_full", 0, List.of()); return; }
+                    CompoundTag emptyImports = new CompoundTag();
+                    emptyImports.putString("hexcasting:type", "miehex_revolution:imports");
+                    CompoundTag data = new CompoundTag();
+                    data.put("entries", new ListTag());
+                    emptyImports.put("hexcasting:data", data);
+                    var result = StaffPages.writeRawContent(st, idx, emptyImports);
+                    if (result != StaffPages.Result.OK) {
+                        sendIncremental(s, st, statusKey(result), 0, List.of()); return;
+                    }
+                    if (m.name != null && !m.name.isBlank()) {
+                        StaffPages.rename(st, idx, m.name);
+                    }
+                    StaffPages.select(st, idx);
+                    sendIncremental(s, st, "", idx, List.of(), idx);
+                }
                 default -> { }
             }
         }
@@ -486,6 +511,38 @@ public class ModNetworking {
                     return;
                 }
                 // 成功不回页内容：客户端自己保存了草稿，回包只用于确认施放页
+                sendIncremental(s, st, "", 0, List.of());
+            });
+        }
+    }
+
+    /** 写整页为单个原始 Iota（保留非 ListIota 结构，例如独立刻印集页）。 */
+    public record MsgStaffPageWriteRawC2S(int pageIndex, CompoundTag rawIota, int expectedRevision) {
+        public static void encode(MsgStaffPageWriteRawC2S m, FriendlyByteBuf b) {
+            b.writeInt(m.pageIndex);
+            b.writeBoolean(m.rawIota != null);
+            if (m.rawIota != null) b.writeNbt(m.rawIota);
+            b.writeInt(m.expectedRevision);
+        }
+        public static MsgStaffPageWriteRawC2S decode(FriendlyByteBuf b) {
+            int p = b.readInt();
+            CompoundTag raw = b.readBoolean() ? b.readNbt() : null;
+            int rev = b.readInt();
+            return new MsgStaffPageWriteRawC2S(p, raw, rev);
+        }
+        public static void handle(MsgStaffPageWriteRawC2S m, Supplier<dev.architectury.networking.NetworkManager.PacketContext> ctx) {
+            var s = ctx.get().getPlayer() instanceof ServerPlayer sp ? sp : null; if (s == null) return;
+            ctx.get().queue(() -> {
+                var st = staffInMainHand(s); if (st == null) return;
+                if (m.expectedRevision >= 0 && m.expectedRevision != StaffPages.revision(st)) {
+                    sendSync(s, st, 0);
+                    return;
+                }
+                var result = StaffPages.writeRawContent(st, m.pageIndex, m.rawIota);
+                if (result != StaffPages.Result.OK) {
+                    sendIncremental(s, st, statusKey(result), 0, List.of(), m.pageIndex);
+                    return;
+                }
                 sendIncremental(s, st, "", 0, List.of());
             });
         }

@@ -8,6 +8,25 @@ architectury {
     fabric()
 }
 
+loom {
+    runs {
+        client {
+            client()
+            setConfigName("Fabric Client")
+            ideConfigGenerated(true)
+            runDir("run")
+            vmArgs("-Xmx3G")
+        }
+        server {
+            server()
+            setConfigName("Fabric Server")
+            ideConfigGenerated(true)
+            runDir("run-server")
+            vmArgs("-Xmx2G")
+        }
+    }
+}
+
 configurations {
     common {
         canBeResolved = true
@@ -33,21 +52,72 @@ dependencies {
     minecraft "net.minecraft:minecraft:$rootProject.minecraft_version"
     mappings loom.officialMojangMappings()
 
-    compileOnly(annotationProcessor("io.github.llamalad7:mixinextras-common:0.5.0"))
+    compileOnly(annotationProcessor("io.github.llamalad7:mixinextras-common:${rootProject.mixin_extras_version}"))
+    localRuntime("io.github.llamalad7:mixinextras-fabric:${rootProject.mixin_extras_version}")
+    include("io.github.llamalad7:mixinextras-fabric:${rootProject.mixin_extras_version}")
+    annotationProcessor("io.github.llamalad7:mixinextras-fabric:${rootProject.mixin_extras_version}")
+
     modImplementation "net.fabricmc:fabric-loader:$rootProject.fabric_loader_version"
-
     modImplementation "net.fabricmc.fabric-api:fabric-api:$rootProject.fabric_api_version"
+    modImplementation "net.fabricmc:fabric-language-kotlin:$rootProject.fabric_language_kotlin_version"
 
-    modImplementation "dev.architectury:architectury-fabric:$rootProject.architectury_api_version"
+    modApi("dev.architectury:architectury-fabric:$rootProject.architectury_api_version") {
+        // Fix for the "two fabric loaders" loading crash
+        exclude(group: "net.fabricmc", module: "fabric-loader")
+    }
 
-    modApi "com.terraformersmc:modmenu:$rootProject.mod_menu_version"
-    modImplementation "at.petra-k.hexcasting:hexcasting-fabric-1.20.1:$rootProject.hexcasting_version"
+    modApi("at.petra-k.hexcasting:hexcasting-fabric-1.20.1:$rootProject.hexcasting_version") {
+        // If not excluded here, calls a nonexistent method and crashes the dev client
+        exclude(module: "phosphor")
+    }
     modApi("cn.xm1221.MieLib:mielib-fabric:${rootProject.mielib_version}") { transitive = false }
     include("cn.xm1221.MieLib:mielib-fabric:${rootProject.mielib_version}")
-    modImplementation("net.fabricmc:fabric-language-kotlin:1.13.9+kotlin.2.3.10")
-    modApi "me.shedaniel.cloth:cloth-config:${rootProject.cloth_config_version}"
+    modApi("me.shedaniel.cloth:cloth-config-fabric:${rootProject.cloth_config_version}") {
+        exclude(group: "net.fabricmc.fabric-api")
+    }
+    modApi "com.terraformersmc:modmenu:$rootProject.mod_menu_version"
 
-    common(project(path: ':common', configuration: 'namedElements')) {transitive = false}
+    // Hex Casting dev runtime dependencies
+    modLocalRuntime "at.petra-k.paucal:paucal-fabric-1.20.1:${rootProject.paucal_version}"
+    modLocalRuntime "vazkii.patchouli:Patchouli:${rootProject.patchouli_version}-FABRIC"
+    modLocalRuntime "dev.onyxstudios.cardinal-components-api:cardinal-components-api:${rootProject.cardinal_components_version}"
+    modLocalRuntime "io.github.tropheusj:serialization-hooks:${rootProject.serialization_hooks_version}"
+    modLocalRuntime "dev.emi:trinkets:${rootProject.trinkets_version}"
+    modLocalRuntime("com.samsthenerd.inline:inline-fabric:${rootProject.inline_version}") { transitive = false }
+
+    // 本地联调运行时模组（AGW、咩革、HexParse）；CI 环境中兄弟目录不存在时自动跳过
+    def workspaceRoot = rootProject.projectDir.parentFile
+    def agwFabricJar = rootProject.ext.findLocalRuntimeJar(
+        new File(workspaceRoot, "AbadonedGreatwork/fabric/build/libs"), "abadoned_greatwork-fabric-", "1.21.1"
+    )
+    if (agwFabricJar != null) {
+        logger.lifecycle("[Almightly Staff Fabric] Local runtime mod: ${agwFabricJar.name}")
+        modLocalRuntime files(agwFabricJar)
+        def ioticBlocksFabricJar = rootProject.ext.findLocalRuntimeJar(
+            new File(workspaceRoot, "AbadonedGreatwork/libs"), "IoticBlocks-fabric-1.20.1-", null
+        )
+        if (ioticBlocksFabricJar != null) {
+            logger.lifecycle("[Almightly Staff Fabric] Local runtime mod: ${ioticBlocksFabricJar.name}")
+            modLocalRuntime files(ioticBlocksFabricJar)
+        }
+    }
+    def mieHexRevFabricJar = rootProject.ext.findLocalRuntimeJar(
+        new File(workspaceRoot, "MieHexRevolution1.20.1/fabric/build/libs"), "miehex_revolution-fabric-", "1.21.1"
+    )
+    if (mieHexRevFabricJar != null) {
+        logger.lifecycle("[Almightly Staff Fabric] Local runtime mod: ${mieHexRevFabricJar.name}")
+        modLocalRuntime files(mieHexRevFabricJar)
+        modLocalRuntime("cn.xm1221.ideawork:ideawork-fabric:${rootProject.ideawork_version}") { transitive = false }
+    }
+    def hexParseFabricJar = rootProject.ext.findLocalRuntimeJar(
+        new File(workspaceRoot, "MieHexRevolution1.20.1/libs"), "hexParse-fabric-1.20.1-", null
+    )
+    if (hexParseFabricJar != null) {
+        logger.lifecycle("[Almightly Staff Fabric] Local runtime mod: ${hexParseFabricJar.name}")
+        modLocalRuntime files(hexParseFabricJar)
+    }
+
+    common(project(path: ':common', configuration: 'namedElements')) { transitive = false }
     shadowBundle project(path: ':common', configuration: 'transformProductionFabric')
 }
 

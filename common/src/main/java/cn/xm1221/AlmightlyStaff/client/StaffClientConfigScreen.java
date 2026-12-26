@@ -157,6 +157,7 @@ public final class StaffClientConfigScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        IdeTheme.updateDynamicColors();
         renderBackground(g);
         IdeTheme.drawNineSlice(g, 0, 0, width, height, IdeTheme.NineSlice.ROOT);
         IdeTheme.drawNineSlice(g, 0, 0, width, 28, IdeTheme.NineSlice.HEADER);
@@ -167,8 +168,16 @@ public final class StaffClientConfigScreen extends Screen {
             int swY = themeBtn.getY() + 2;
             if (swX >= 4) {
                 g.fill(swX, swY, swX + 12, swY + 16, draftTheme.previewBg());
-                g.fill(swX + 2, swY + 3, swX + 10, swY + 6, draftTheme.previewAccent());
-                IdeTheme.drawBorder(g, swX, swY, 12, 16, draftTheme.previewBorder(), Math.max(1, draftBorderThickness));
+                if (draftTheme == IdeTheme.ThemePreset.RAINBOW) {
+                    for (int i = 0; i < 8; i++) {
+                        int col = IdeTheme.rainbowColorAt(i / 8.0f, 0.85f, 1.0f, 0xFF);
+                        g.fill(swX + 2 + i, swY + 3, swX + 3 + i, swY + 7, col);
+                    }
+                    IdeTheme.drawRainbowBorder(g, swX, swY, 12, 16, Math.max(1, draftBorderThickness), 0.80f, 0.98f);
+                } else {
+                    g.fill(swX + 2, swY + 3, swX + 10, swY + 6, draftTheme.previewAccent());
+                    IdeTheme.drawBorder(g, swX, swY, 12, 16, draftTheme.previewBorder(), Math.max(1, draftBorderThickness));
+                }
             }
         }
 
@@ -213,7 +222,11 @@ public final class StaffClientConfigScreen extends Screen {
                 floatB.x() + fin + 6, floatB.y() + 40, IdeTheme.TEXT_MUTED, false);
         }
         if (draftBorderThickness > 1) {
-            IdeTheme.drawBorder(g, floatB, IdeTheme.ACCENT);
+            if (draftTheme == IdeTheme.ThemePreset.RAINBOW) {
+                IdeTheme.drawRainbowBorder(g, floatB.x(), floatB.y(), floatB.w(), floatB.h(), draftBorderThickness, 0.82f, 0.98f);
+            } else {
+                IdeTheme.drawBorder(g, floatB, IdeTheme.ACCENT);
+            }
         }
     }
 

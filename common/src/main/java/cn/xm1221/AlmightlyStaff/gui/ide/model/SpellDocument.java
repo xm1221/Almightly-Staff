@@ -21,6 +21,7 @@ public final class SpellDocument {
     private final int pageIndex;
     private String name;
     private boolean sealed;
+    private boolean rawSingleIota;
     private final List<CompoundTag> iotas = new ArrayList<>();
     private boolean dirty;
     private final ArrayDeque<List<CompoundTag>> undoStack = new ArrayDeque<>();
@@ -28,9 +29,14 @@ public final class SpellDocument {
     private final List<BiConsumer<SpellDocument, String>> listeners = new ArrayList<>();
 
     public SpellDocument(int pageIndex, String name, List<CompoundTag> initialIotas, boolean sealed) {
+        this(pageIndex, name, initialIotas, sealed, false);
+    }
+
+    public SpellDocument(int pageIndex, String name, List<CompoundTag> initialIotas, boolean sealed, boolean rawSingleIota) {
         this.pageIndex = pageIndex;
         this.name = name == null ? "" : name;
         this.sealed = sealed;
+        this.rawSingleIota = rawSingleIota;
         if (initialIotas != null) {
             for (CompoundTag t : initialIotas) {
                 if (t != null) this.iotas.add(t.copy());
@@ -56,6 +62,14 @@ public final class SpellDocument {
 
     public void setSealed(boolean sealed) {
         this.sealed = sealed;
+    }
+
+    public boolean isRawSingleIota() {
+        return rawSingleIota;
+    }
+
+    public void setRawSingleIota(boolean rawSingleIota) {
+        this.rawSingleIota = rawSingleIota;
     }
 
     public boolean isDirty() {
@@ -242,8 +256,13 @@ public final class SpellDocument {
     }
 
     public void applyServerSnapshot(String newName, List<CompoundTag> tags, boolean newSealed, boolean clearHistory) {
+        applyServerSnapshot(newName, tags, newSealed, this.rawSingleIota, clearHistory);
+    }
+
+    public void applyServerSnapshot(String newName, List<CompoundTag> tags, boolean newSealed, boolean newRawSingleIota, boolean clearHistory) {
         this.name = newName == null ? "" : newName;
         this.sealed = newSealed;
+        this.rawSingleIota = newRawSingleIota;
         this.iotas.clear();
         if (tags != null) {
             for (CompoundTag t : tags) {

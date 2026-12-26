@@ -63,7 +63,14 @@ public final class IdeTheme {
             0xFFD6CCB4, 0x447B4B94, 0xAA9B8E76, 0x883D8B82,
             0xFFB3A384, 0xFF8E7E62, 0xFF7B4B94, 0xFF5D2D78, 0x337B4B94,
             0xFF28211C, 0xFF63574A, 0x8884796B, 0xFF28211C,
-            0xFF267D42, 0xFFB87812, 0x33C88418, 0xFF7A4C05, 0xFFC23636, 0xFF2D66C8, 0xFF196E94);
+            0xFF267D42, 0xFFB87812, 0x33C88418, 0xFF7A4C05, 0xFFC23636, 0xFF2D66C8, 0xFF196E94),
+        RAINBOW("rainbow",
+            0xFF121319, 0xFF191B24, 0xFF222531, 0xFF2C3040, 0xAA5A2B5E,
+            0x331B1E28, 0x33252936, 0xFF0E1016, 0xF0171822, 0xFF0D0F14,
+            0xFF171922, 0x44FF5E99, 0xAA101218, 0xAA315E6B,
+            0xFF3E4458, 0xFF606988, 0xFFFF5E99, 0xFFFFB2D0, 0x33FF5E99,
+            0xFFECEFF6, 0xFF949DB2, 0x66788096, 0xFFFFFFFF,
+            0xFF7CF0A8, 0xFFF2B838, 0x33F2B838, 0xFFFFE2A8, 0xFFFF5C6C, 0xFF64B0FF, 0xFF68E8FF);
 
         final String id;
         final int bgRoot, bgPanel, bgElevated, bgHover, bgActive;
@@ -240,6 +247,58 @@ public final class IdeTheme {
         RED_ERROR = p.redError;
         BLUE_HINT = p.blueHint;
         CYAN_NOTE = p.cyanNote;
+
+        if (p == ThemePreset.RAINBOW) {
+            updateDynamicColors();
+        }
+    }
+
+    /** 刷新动态主题（如彩虹主题）的实时流动色彩，建议在每帧渲染入口调用。 */
+    public static void updateDynamicColors() {
+        if (activePreset != ThemePreset.RAINBOW) return;
+        float h = rainbowBaseHue();
+        ACCENT = hsvToArgb(h, 0.78f, 0.96f, 0xFF);
+        ACCENT_LIGHT = hsvToArgb(h + 0.08f, 0.46f, 1.0f, 0xFF);
+        ACCENT_SOFT = hsvToArgb(h, 0.78f, 0.96f, 0x33);
+        BG_ACTIVE = hsvToArgb(h, 0.56f, 0.42f, 0xAA);
+        DOCK_PREVIEW_FILL = hsvToArgb(h + 0.12f, 0.75f, 0.92f, 0x44);
+        BORDER = hsvToArgb(h, 0.34f, 0.44f, 0xFF);
+        BORDER_STRONG = hsvToArgb(h + 0.16f, 0.58f, 0.76f, 0xFF);
+    }
+
+    public static boolean isRainbowActive() {
+        return activePreset == ThemePreset.RAINBOW;
+    }
+
+    public static float rainbowBaseHue() {
+        return (System.currentTimeMillis() % 6000L) / 6000.0f;
+    }
+
+    public static int rainbowColorAt(float phaseOffset, float saturation, float brightness, int alpha) {
+        return hsvToArgb(rainbowBaseHue() + phaseOffset, saturation, brightness, alpha);
+    }
+
+    public static int hsvToArgb(float hue, float saturation, float value, int alpha) {
+        float h = hue - (float) Math.floor(hue);
+        float s = Math.max(0.0f, Math.min(1.0f, saturation));
+        float v = Math.max(0.0f, Math.min(1.0f, value));
+        float c = v * s;
+        float x = c * (1.0f - Math.abs((h * 6.0f) % 2.0f - 1.0f));
+        float m = v - c;
+        float r, g, b;
+        int sector = (int) (h * 6.0f) % 6;
+        switch (sector) {
+            case 0 -> { r = c; g = x; b = 0; }
+            case 1 -> { r = x; g = c; b = 0; }
+            case 2 -> { r = 0; g = c; b = x; }
+            case 3 -> { r = 0; g = x; b = c; }
+            case 4 -> { r = x; g = 0; b = c; }
+            default -> { r = c; g = 0; b = x; }
+        }
+        int ir = Math.round((r + m) * 255.0f) & 0xFF;
+        int ig = Math.round((g + m) * 255.0f) & 0xFF;
+        int ib = Math.round((b + m) * 255.0f) & 0xFF;
+        return ((alpha & 0xFF) << 24) | (ir << 16) | (ig << 8) | ib;
     }
 
     public static ThemePreset activePreset() {
@@ -309,7 +368,8 @@ public final class IdeTheme {
         CHECK_APPLY,
         CENTER_RESET,
         CATALOG_LIST,
-        STAFF_LOGO(0, 80, 14);
+        STAFF_LOGO(0, 80, 14),
+        SIGILS(-1, -1, 8);
 
         final int u;
         final int v;
@@ -379,7 +439,43 @@ public final class IdeTheme {
             default -> BORDER;
         };
         g.fill(x, y, x + w, y + h, fill);
-        drawBorder(g, x, y, w, h, border);
+        if (activePreset == ThemePreset.RAINBOW
+            && (style == NineSlice.FLOAT_ACTIVE || style == NineSlice.POPUP
+                || style == NineSlice.BTN_ACTIVE || style == NineSlice.DOCK_PREVIEW)) {
+            drawRainbowBorder(g, x, y, w, h, activeBorderThickness, 0.80f, 0.98f);
+        } else if (activePreset == ThemePreset.RAINBOW && style != NineSlice.SEALED_BANNER) {
+            drawRainbowBorder(g, x, y, w, h, activeBorderThickness, 0.38f, 0.50f);
+        } else {
+            drawBorder(g, x, y, w, h, border);
+        }
+    }
+
+    /** 绘制随坐标与时间平滑流动的彩虹边框。 */
+    public static void drawRainbowBorder(GuiGraphics g, int x, int y, int w, int h,
+                                         int thickness, float saturation, float brightness) {
+        if (w <= 0 || h <= 0 || thickness <= 0) return;
+        int t = Math.min(thickness, Math.min(w, h) / 2);
+        if (t <= 0) t = 1;
+        float baseHue = rainbowBaseHue();
+        int step = 8;
+        // 顶边与底边
+        for (int sx = 0; sx < w; sx += step) {
+            int segW = Math.min(step, w - sx);
+            int topCol = hsvToArgb(baseHue + (x + sx) / 260.0f, saturation, brightness, 0xFF);
+            int botCol = hsvToArgb(baseHue + (x + sx + h) / 260.0f, saturation, brightness, 0xFF);
+            g.fill(x + sx, y, x + sx + segW, y + t, topCol);
+            g.fill(x + sx, y + h - t, x + sx + segW, y + h, botCol);
+        }
+        // 左右边
+        if (h > t * 2) {
+            for (int sy = t; sy < h - t; sy += step) {
+                int segH = Math.min(step, h - t - sy);
+                int leftCol = hsvToArgb(baseHue + (x + sy) / 260.0f, saturation, brightness, 0xFF);
+                int rightCol = hsvToArgb(baseHue + (x + w + sy) / 260.0f, saturation, brightness, 0xFF);
+                g.fill(x, y + sy, x + t, y + sy + segH, leftCol);
+                g.fill(x + w - t, y + sy, x + w, y + sy + segH, rightCol);
+            }
+        }
     }
 
     public static void drawBorder(GuiGraphics g, int x, int y, int w, int h, int color) {
@@ -439,6 +535,17 @@ public final class IdeTheme {
 
     /** 从 256x256 图集绘制可着色像素图标（大尺寸图标自动以 8x8 锚点为中心对齐）。 */
     public static void drawIcon(GuiGraphics g, Icon icon, int x, int y, int color) {
+        if (icon == Icon.SIGILS) {
+            // 8x8 像素菱形符文图标（刻印集专属）
+            g.fill(x + 3, y, x + 5, y + 1, color);
+            g.fill(x + 2, y + 1, x + 6, y + 2, color);
+            g.fill(x + 1, y + 2, x + 3, y + 6, color);
+            g.fill(x + 5, y + 2, x + 7, y + 6, color);
+            g.fill(x + 3, y + 3, x + 5, y + 5, color);
+            g.fill(x + 2, y + 6, x + 6, y + 7, color);
+            g.fill(x + 3, y + 7, x + 5, y + 8, color);
+            return;
+        }
         if (hasTexture()) {
             float a = ((color >>> 24) & 0xFF) / 255.0F;
             if (a <= 0.01F) a = 1.0F;

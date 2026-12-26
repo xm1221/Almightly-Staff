@@ -55,3 +55,17 @@ versionRange = "[0.0.0,)"
 ordering = "AFTER"
 side = "BOTH"
 
+[[dependencies.almightly_staff]]
+modId = "abadoned_greatwork"
+mandatory = false
+versionRange = "[0.0.0,)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.almightly_staff]]
+modId = "miehex_revolution"
+mandatory = false
+versionRange = "[0.0.0,)"
+ordering = "AFTER"
+side = "BOTH"
+

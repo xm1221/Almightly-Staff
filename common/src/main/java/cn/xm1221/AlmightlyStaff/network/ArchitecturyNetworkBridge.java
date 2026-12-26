@@ -29,6 +29,11 @@ public final class ArchitecturyNetworkBridge implements StaffNetworkBridge {
     }
 
     @Override
+    public void sendPageWriteRaw(int pageIndex, CompoundTag rawIota, int expectedRevision) {
+        ModNetworking.CHANNEL.sendToServer(new ModNetworking.MsgStaffPageWriteRawC2S(pageIndex, rawIota, expectedRevision));
+    }
+
+    @Override
     public void requestIdeParseToCode(int requestId, int pageIndex, List<CompoundTag> iotaTags) {
         ModNetworking.CHANNEL.sendToServer(new ModNetworking.MsgIdeParseToCodeC2S(
             requestId, pageIndex, ModNetworking.buildListTag(iotaTags)));

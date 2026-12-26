@@ -168,6 +168,8 @@ public final class StaffPages {
      * 引用它会让本类（纯 NBT 逻辑）无法在普通 JVM 单测里跑。键值属于存档格式，不会变；
      * 一致性由 {@code StaffPagesTest} 里的用例守护。
      */
+    private static final String KEY_TYPE = "hexcasting:type";
+    private static final String TYPE_LIST = "hexcasting:list";
     private static final String KEY_DATA = "hexcasting:data";
 
     /*
@@ -369,6 +371,30 @@ public final class StaffPages {
         }
     }
 
+    /** 该页原始内容是否为非列表的单 Iota（例如直接写入整页的刻印集 ImportsIota）。 */
+    public static boolean isRawSingleIota(CompoundTag root, int pageIndex) {
+        CompoundTag content = rawContent(root, pageIndex);
+        if (content == null || content.isEmpty()) {
+            return false;
+        }
+        String type = content.getString(KEY_TYPE);
+        return !type.isEmpty() && !TYPE_LIST.equals(type);
+    }
+
+    /**
+     * 写整页为单个原始 Iota（不包成 ListIota），用于保留独立刻印集等单 Iota 书页。封存页拒绝。
+     */
+    public static Result writeRawContent(CompoundTag root, int pageIndex, CompoundTag rawIota) {
+        if (root == null || !validIndex(pageIndex) || rawIota == null || rawIota.isEmpty()) {
+            return Result.INVALID;
+        }
+        if (isSealed(root, pageIndex)) {
+            return Result.SEALED;
+        }
+        setContentTag(root, pageIndex, rawIota.copy());
+        return Result.OK;
+    }
+
     /**
      * 写整页内容（内容空列表 = 清空该页，页仍然存在）。封存页拒绝。
      */
@@ -553,6 +579,21 @@ public final class StaffPages {
 
     public static List<CompoundTag> contentTags(ItemStack stack, int pageIndex) {
         return contentTags(rootOf(stack), pageIndex);
+    }
+
+    public static boolean isRawSingleIota(ItemStack stack, int pageIndex) {
+        return isRawSingleIota(rootOf(stack), pageIndex);
+    }
+
+    public static Result writeRawContent(ItemStack stack, int pageIndex, CompoundTag rawIota) {
+        if (stack == null) {
+            return Result.INVALID;
+        }
+        Result result = writeRawContent(stack.getOrCreateTag(), pageIndex, rawIota);
+        if (result == Result.OK) {
+            syncHoverName(stack, pageIndex);
+        }
+        return result;
     }
 
     public static Result writeContent(ItemStack stack, int pageIndex, List<CompoundTag> tags) {

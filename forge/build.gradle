@@ -5,7 +5,23 @@ plugins {
 
 loom {
     forge {
-        mixinConfig"almightly_staff.mixins.json"
+        mixinConfig "almightly_staff.mixins.json"
+    }
+    runs {
+        client {
+            client()
+            setConfigName("Forge Client")
+            ideConfigGenerated(true)
+            runDir("run")
+            vmArgs("-Xmx3G")
+        }
+        server {
+            server()
+            setConfigName("Forge Server")
+            ideConfigGenerated(true)
+            runDir("run-server")
+            vmArgs("-Xmx2G")
+        }
     }
 }
 
@@ -20,8 +36,8 @@ repositories {
         name = "SpongePowered"
         url = "https://repo.spongepowered.org/repository/maven-public/"
     }
-    // ... 可能还有其他仓库，比如 mavenLocal()
 }
+
 configurations {
     common {
         canBeResolved = true
@@ -42,18 +58,61 @@ configurations {
 dependencies {
     forge "net.minecraftforge:forge:$rootProject.forge_version"
     annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
-    implementation "dev.architectury:architectury-forge:$rootProject.architectury_api_version"
-    implementation ("maven.modrinth:caelus:${caelus_version}")
-    //implementation ("maven.modrinth:inline:${inline_version}-forge")
-    implementation ("maven.modrinth:patchouli:${minecraft_version}-${patchouli_version}-forge")
-    implementation(annotationProcessor("io.github.llamalad7:mixinextras-common:0.5.0"))
-    implementation(include("io.github.llamalad7:mixinextras-forge:0.5.0"))
-    implementation ("at.petra-k.paucal:paucal-forge-${minecraft_version}:${paucal_version}")
-    implementation ("at.petra-k.hexcasting:hexcasting-forge-${minecraft_version}:${hexcasting_version}")
+
+    modApi "dev.architectury:architectury-forge:$rootProject.architectury_api_version"
+    implementation "thedarkcolour:kotlinforforge:$rootProject.kotlin_forge_version"
+
+    modApi("at.petra-k.hexcasting:hexcasting-forge-${minecraft_version}:${hexcasting_version}") { transitive = false }
     modApi("cn.xm1221.MieLib:mielib-forge:${rootProject.mielib_version}") { transitive = false }
     include("cn.xm1221.MieLib:mielib-forge:${rootProject.mielib_version}")
+    modApi "me.shedaniel.cloth:cloth-config-forge:${rootProject.cloth_config_version}"
 
-    common(project(path: ':common', configuration: 'namedElements')) { transitive false }
+    compileOnly(annotationProcessor("io.github.llamalad7:mixinextras-common:${rootProject.mixin_extras_version}"))
+    localRuntime("io.github.llamalad7:mixinextras-forge:${rootProject.mixin_extras_version}")
+    include("io.github.llamalad7:mixinextras-forge:${rootProject.mixin_extras_version}")
+
+    // Hex Casting dev runtime dependencies
+    modLocalRuntime "at.petra-k.paucal:paucal-forge-${minecraft_version}:${paucal_version}"
+    modLocalRuntime "vazkii.patchouli:Patchouli:${rootProject.patchouli_version}-FORGE"
+    modLocalRuntime "top.theillusivec4.caelus:caelus-forge:${caelus_version}"
+    modLocalRuntime("com.samsthenerd.inline:inline-forge:${rootProject.inline_version}") { transitive = false }
+    modLocalRuntime "io.github.tropheusj:serialization-hooks:${rootProject.serialization_hooks_version}"
+
+    // 本地联调运行时模组（AGW、咩革、HexParse）；CI 环境中兄弟目录不存在时自动跳过
+    def workspaceRoot = rootProject.projectDir.parentFile
+    def agwForgeJar = rootProject.ext.findLocalRuntimeJar(
+        new File(workspaceRoot, "AbadonedGreatwork/forge/build/libs"), "abadoned_greatwork-forge-", "1.21.1"
+    )
+    if (agwForgeJar != null) {
+        logger.lifecycle("[Almightly Staff Forge] Local runtime mod: ${agwForgeJar.name}")
+        modLocalRuntime files(agwForgeJar)
+        def ioticBlocksForgeJar = rootProject.ext.findLocalRuntimeJar(
+            new File(workspaceRoot, "AbadonedGreatwork/libs"), "IoticBlocks-forge-1.20.1-", null
+        )
+        if (ioticBlocksForgeJar != null) {
+            logger.lifecycle("[Almightly Staff Forge] Local runtime mod: ${ioticBlocksForgeJar.name}")
+            modLocalRuntime files(ioticBlocksForgeJar)
+        }
+    }
+    def mieHexRevForgeJar = rootProject.ext.findLocalRuntimeJar(
+        new File(workspaceRoot, "MieHexRevolution1.20.1/forge/build/libs"), "miehex_revolution-forge-", "1.21.1"
+    )
+    if (mieHexRevForgeJar != null) {
+        logger.lifecycle("[Almightly Staff Forge] Local runtime mod: ${mieHexRevForgeJar.name}")
+        modLocalRuntime files(mieHexRevForgeJar)
+        modLocalRuntime("cn.xm1221.ideawork:ideawork-forge:${rootProject.ideawork_version}") { transitive = false }
+    }
+    def hexParseForgeJar = rootProject.ext.findLocalRuntimeJar(
+        new File(workspaceRoot, "MieHexRevolution1.20.1/libs"), "hexParse-forge-1.20.1-", null
+    )
+    if (hexParseForgeJar != null) {
+        logger.lifecycle("[Almightly Staff Forge] Local runtime mod: ${hexParseForgeJar.name}")
+        modLocalRuntime files(hexParseForgeJar)
+    } else {
+        modLocalRuntime "curse.maven:hexparse-1148731:7676910"
+    }
+
+    common(project(path: ':common', configuration: 'namedElements')) { transitive = false }
     shadowBundle project(path: ':common', configuration: 'transformProductionForge')
 }
 
@@ -68,6 +127,7 @@ processResources {
 shadowJar {
     configurations = [project.configurations.shadowBundle]
     archiveClassifier = 'dev-shadow'
+    exclude("fabric.mod.json")
 }
 
 remapJar {
@@ -99,10 +159,3 @@ publishMods {
         parent(rootProject.tasks.named("publishGithub"))
     }
 }
-
-/*mixin {
-    // 添加源集，并指定生成的 refmap 文件路径
-    add sourceSets.main, 'hex_monitor.refmap.json'
-    // 声明你的 Mixin 配置文件
-    config 'almightly_staff.mixins.json'
-}*/

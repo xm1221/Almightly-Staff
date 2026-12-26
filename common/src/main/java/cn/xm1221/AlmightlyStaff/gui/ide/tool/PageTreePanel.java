@@ -7,6 +7,7 @@ import cn.xm1221.AlmightlyStaff.gui.ide.core.FocusManager;
 import cn.xm1221.AlmightlyStaff.gui.ide.core.IdeComponent;
 import cn.xm1221.AlmightlyStaff.gui.ide.core.IdeScissor;
 import cn.xm1221.AlmightlyStaff.gui.ide.core.IdeTheme;
+import cn.xm1221.AlmightlyStaff.gui.ide.host.AgwHostBridge;
 import cn.xm1221.AlmightlyStaff.gui.ide.model.IdeSession;
 import cn.xm1221.AlmightlyStaff.gui.ide.model.SpellDocument;
 import cn.xm1221.AlmightlyStaff.gui.ide.model.WorkspaceState;
@@ -43,6 +44,9 @@ public final class PageTreePanel implements IdeComponent {
         void onOpenExternalScreen(AlmightlyStaffIdeApi.ExternalScreenEntry entry);
 
         void onCopyPageAsHexParse(int pageIndex);
+
+        default void onSendPageToAgwNotes(int pageIndex) {
+        }
 
         void openContextMenu(int mx, int my, List<ContextMenuOverlay.MenuItem> items);
     }
@@ -452,7 +456,7 @@ public final class PageTreePanel implements IdeComponent {
         boolean sealed = row.sealed();
         String delKey = (deleteConfirmPage == page && deleteConfirmTicks > 0)
             ? "almightly_staff.gui.confirm_delete" : "almightly_staff.gui.delete";
-        List<ContextMenuOverlay.MenuItem> items = List.of(
+        List<ContextMenuOverlay.MenuItem> items = new ArrayList<>(List.of(
             new ContextMenuOverlay.MenuItem(Component.translatable("almightly_staff.ide.open_page"),
                 true, () -> callbacks.onOpenSpellPage(page)),
             new ContextMenuOverlay.MenuItem(Component.translatable("almightly_staff.ide.rename"),
@@ -462,10 +466,18 @@ public final class PageTreePanel implements IdeComponent {
             new ContextMenuOverlay.MenuItem(Component.translatable("almightly_staff.ide.copy_hexparse"),
                 true, () -> callbacks.onCopyPageAsHexParse(page)),
             new ContextMenuOverlay.MenuItem(Component.translatable("almightly_staff.ide.export_hex"),
-                true, () -> exportPageToHexParseFile(page)),
-            new ContextMenuOverlay.MenuItem(Component.translatable(delKey),
-                !sealed, () -> requestDelete(page))
-        );
+                true, () -> exportPageToHexParseFile(page))
+        ));
+        if (AgwHostBridge.isAvailable()) {
+            SpellDocument doc = session.document(page);
+            items.add(new ContextMenuOverlay.MenuItem(
+                Component.translatable("almightly_staff.ide.send_to_agw_note"),
+                doc != null && doc.size() > 0,
+                () -> callbacks.onSendPageToAgwNotes(page)
+            ));
+        }
+        items.add(new ContextMenuOverlay.MenuItem(Component.translatable(delKey),
+            !sealed, () -> requestDelete(page)));
         callbacks.openContextMenu(mx, my, items);
     }
 

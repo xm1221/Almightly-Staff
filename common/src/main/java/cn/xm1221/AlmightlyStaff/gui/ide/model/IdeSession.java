@@ -255,9 +255,9 @@ public final class IdeSession {
             incomingIds.add(p.pageIndex());
             SpellDocument doc = documents.get(p.pageIndex());
             if (doc == null) {
-                documents.put(p.pageIndex(), new SpellDocument(p.pageIndex(), p.name(), p.iotas(), p.sealed()));
+                documents.put(p.pageIndex(), new SpellDocument(p.pageIndex(), p.name(), p.iotas(), p.sealed(), p.rawSingleIota()));
             } else {
-                doc.applyServerSnapshot(p.name(), p.iotas(), p.sealed(), false);
+                doc.applyServerSnapshot(p.name(), p.iotas(), p.sealed(), p.rawSingleIota(), false);
             }
         }
         documents.keySet().removeIf(k -> !incomingIds.contains(k));
@@ -286,12 +286,13 @@ public final class IdeSession {
         for (ModNetworking.PageData p : updated) {
             SpellDocument doc = documents.get(p.pageIndex());
             if (doc == null) {
-                documents.put(p.pageIndex(), new SpellDocument(p.pageIndex(), p.name(), p.iotas(), p.sealed()));
+                documents.put(p.pageIndex(), new SpellDocument(p.pageIndex(), p.name(), p.iotas(), p.sealed(), p.rawSingleIota()));
             } else if (rejected || !doc.isDirty()) {
-                doc.applyServerSnapshot(p.name(), p.iotas(), p.sealed(), rejected);
+                doc.applyServerSnapshot(p.name(), p.iotas(), p.sealed(), p.rawSingleIota(), rejected);
             } else {
                 doc.setName(p.name());
                 doc.setSealed(p.sealed());
+                doc.setRawSingleIota(p.rawSingleIota());
             }
         }
         workspace.sanitize(documents.keySet());
@@ -308,7 +309,12 @@ public final class IdeSession {
 
     public void saveDocument(SpellDocument doc) {
         if (doc == null || doc.isSealed()) return;
-        network.sendPageWrite(doc.pageIndex(), doc.copyIotas(), serverRevision);
+        if (doc.isRawSingleIota() && doc.size() == 1) {
+            network.sendPageWriteRaw(doc.pageIndex(), doc.iotasView().get(0).copy(), serverRevision);
+        } else {
+            doc.setRawSingleIota(false);
+            network.sendPageWrite(doc.pageIndex(), doc.copyIotas(), serverRevision);
+        }
         doc.markSaved();
         requestResolveForDocuments(List.of(doc));
     }
@@ -353,6 +359,10 @@ public final class IdeSession {
 
     public void createNewPage() {
         network.sendPageOp(ModNetworking.OP_NEW, 0, 0, false, "");
+    }
+
+    public void createNewImportsPage(String initialName) {
+        network.sendPageOp(ModNetworking.OP_NEW_IMPORTS, 0, 0, false, initialName == null ? "" : initialName);
     }
 
     public void duplicatePage(int pageIndex, String copyName) {

@@ -391,4 +391,31 @@ class StaffPagesTest {
         assertEquals(StaffPages.Result.OK, StaffPages.delete(root, 3));
         assertEquals(2, StaffPages.revision(root));
     }
+
+    // ==================== 独立单 Iota 页（例如整页刻印集 ImportsIota） ====================
+
+    @Test
+    void rawSingleIotaPreservesTypeWithoutWrappingInList() {
+        CompoundTag root = new CompoundTag();
+        CompoundTag imports = new CompoundTag();
+        imports.putString("hexcasting:type", "miehex_revolution:imports");
+        CompoundTag data = new CompoundTag();
+        data.put("entries", new ListTag());
+        imports.put("hexcasting:data", data);
+
+        assertEquals(StaffPages.Result.OK, StaffPages.writeRawContent(root, 2, imports));
+        assertTrue(StaffPages.exists(root, 2));
+        assertTrue(StaffPages.isRawSingleIota(root, 2));
+        assertEquals("miehex_revolution:imports", StaffPages.rawContent(root, 2).getString("hexcasting:type"));
+        assertEquals(1, StaffPages.contentTags(root, 2).size());
+        assertEquals("miehex_revolution:imports", StaffPages.contentTags(root, 2).get(0).getString("hexcasting:type"));
+
+        // 封存后拒绝覆写
+        StaffPages.setSealed(root, 2, true);
+        assertEquals(StaffPages.Result.SEALED, StaffPages.writeRawContent(root, 2, imports));
+
+        // 常规列表页不算 rawSingleIota
+        put(root, 1, "A");
+        assertFalse(StaffPages.isRawSingleIota(root, 1));
+    }
 }

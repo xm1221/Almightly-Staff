@@ -14,6 +14,10 @@ public interface StaffNetworkBridge {
 
     void sendPageWrite(int pageIndex, List<CompoundTag> iotaTags, int expectedRevision);
 
+    default void sendPageWriteRaw(int pageIndex, CompoundTag rawIota, int expectedRevision) {
+        sendPageWrite(pageIndex, rawIota == null ? List.of() : List.of(rawIota), expectedRevision);
+    }
+
     void requestIdeParseToCode(int requestId, int pageIndex, List<CompoundTag> iotaTags);
 
     void requestIdeParseToIotas(int requestId, int pageIndex, String code);

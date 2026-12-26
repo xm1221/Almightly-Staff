@@ -3,6 +3,7 @@ package cn.xm1221.AlmightlyStaff.gui.ide.editor;
 import at.petrak.hexcasting.api.casting.iota.Iota;
 import at.petrak.hexcasting.api.casting.iota.IotaType;
 import at.petrak.hexcasting.api.casting.iota.PatternIota;
+import at.petrak.hexcasting.api.casting.math.HexPattern;
 import at.petrak.hexcasting.api.mod.HexConfig;
 import at.petrak.hexcasting.common.lib.hex.HexIotaTypes;
 import cn.xm1221.AlmightlyStaff.gui.ide.core.Bounds;
@@ -11,10 +12,13 @@ import cn.xm1221.AlmightlyStaff.gui.ide.core.FocusManager;
 import cn.xm1221.AlmightlyStaff.gui.ide.core.IdeComponent;
 import cn.xm1221.AlmightlyStaff.gui.ide.core.IdeScissor;
 import cn.xm1221.AlmightlyStaff.gui.ide.core.IdeTheme;
+import cn.xm1221.AlmightlyStaff.gui.ide.host.AgwHostBridge;
 import cn.xm1221.AlmightlyStaff.gui.ide.model.IdeSession;
 import cn.xm1221.AlmightlyStaff.gui.ide.model.SpellDocument;
+import cn.xm1221.AlmightlyStaff.gui.ide.tool.ImportsNbtHelper;
 import cn.xm1221.AlmightlyStaff.spell.PatternRef;
 import cn.xm1221.AlmightlyStaff.spell.StaffHex;
+import dev.architectury.platform.Platform;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -56,6 +60,18 @@ public final class IotaTextEditorView implements IdeComponent {
         void onActivePageChanged(@Nullable SpellDocument doc);
 
         void onDocumentMutated(SpellDocument doc, String source);
+
+        default void onLookupInTianwen(HexPattern pattern) {
+        }
+
+        default void onSendToAgwNotes(String title, List<CompoundTag> iotas) {
+        }
+
+        default void onEditImportsAt(int pageIndex, int slotIndex) {
+        }
+
+        default void onOpenImportsManager() {
+        }
     }
 
     public static final class PageTabState {
@@ -129,6 +145,22 @@ public final class IotaTextEditorView implements IdeComponent {
         SpellDocument doc = activeDocument();
         if (st == null || doc == null) return 0;
         return Math.max(0, Math.min(st.cursorIndex, doc.size()));
+    }
+
+    /** 返回当前选中的 Iota 原始 NBT 副本列表（按升序排列）；未选中时返回空列表。 */
+    public List<CompoundTag> selectedIotasCopy() {
+        SpellDocument doc = activeDocument();
+        PageTabState st = activeTabState();
+        if (doc == null || st == null || st.selectedIndices.isEmpty()) return List.of();
+        List<Integer> sorted = new ArrayList<>(st.selectedIndices);
+        Collections.sort(sorted);
+        List<CompoundTag> out = new ArrayList<>(sorted.size());
+        for (int idx : sorted) {
+            if (idx >= 0 && idx < doc.size()) {
+                out.add(doc.iotasView().get(idx).copy());
+            }
+        }
+        return out;
     }
 
     public void openOrFocusPage(int pageIndex) {
@@ -471,6 +503,24 @@ public final class IotaTextEditorView implements IdeComponent {
             } catch (Exception ignored) {
             }
         }
+        if (ImportsNbtHelper.isImportsTag(tag)) {
+            List<Component> lines = new ArrayList<>();
+            lines.add(IotaType.getDisplay(tag));
+            List<ImportsNbtHelper.BindingEntry> bindings = ImportsNbtHelper.readBindings(tag);
+            int shown = Math.min(bindings.size(), 6);
+            for (int i = 0; i < shown; i++) {
+                ImportsNbtHelper.BindingEntry b = bindings.get(i);
+                lines.add(Component.literal("  ")
+                    .append(IotaType.getDisplay(b.patternTag()))
+                    .append(Component.literal(" → "))
+                    .append(IotaType.getDisplay(b.valueTag())));
+            }
+            if (bindings.size() > shown) {
+                lines.add(Component.literal("  …(+" + (bindings.size() - shown) + ")"));
+            }
+            g.renderComponentTooltip(font, lines, mouseX, mouseY);
+            return;
+        }
         g.renderTooltip(font, IotaType.getDisplay(tag), mouseX, mouseY);
     }
 
@@ -574,7 +624,7 @@ public final class IotaTextEditorView implements IdeComponent {
         boolean hasSel = !st.selectedIndices.isEmpty();
         boolean hasClip = !session.clipboard().isEmpty();
         int cur = activeCursorIndex();
-        List<ContextMenuOverlay.MenuItem> items = List.of(
+        List<ContextMenuOverlay.MenuItem> items = new ArrayList<>(List.of(
             new ContextMenuOverlay.MenuItem(Component.translatable("almightly_staff.gui.copy_pattern"), hasSel, this::copySelected),
             new ContextMenuOverlay.MenuItem(Component.translatable("almightly_staff.gui.paste_pattern"), editable && hasClip, this::pasteAtCursor),
             new ContextMenuOverlay.MenuItem(Component.translatable("almightly_staff.gui.remove"), editable && hasSel, this::removeSelected),
@@ -586,7 +636,53 @@ public final class IotaTextEditorView implements IdeComponent {
                 () -> callbacks.onOpenPopupDraw(doc.pageIndex(), hit, false)),
             new ContextMenuOverlay.MenuItem(Component.translatable("almightly_staff.gui.cast_collect"), editable,
                 callbacks::onEnsureCastCollectOpen)
-        );
+        ));
+        if (hit >= 0 && hit < doc.size()) {
+            CompoundTag hitTag = doc.iotasView().get(hit);
+            if (Platform.isModLoaded(ImportsNbtHelper.MOD_ID) && ImportsNbtHelper.isImportsTag(hitTag)) {
+                int slotIdx = hit;
+                items.add(new ContextMenuOverlay.MenuItem(
+                    Component.translatable("almightly_staff.ide.imports_edit_this"),
+                    true,
+                    () -> callbacks.onEditImportsAt(doc.pageIndex(), slotIdx)
+                ));
+            }
+            if (AgwHostBridge.isAvailable() && IotaType.getTypeFromTag(hitTag) == HexIotaTypes.PATTERN) {
+                try {
+                    Iota iota = IotaType.deserialize(hitTag, null);
+                    if (iota instanceof PatternIota pi) {
+                        HexPattern pat = pi.getPattern();
+                        items.add(new ContextMenuOverlay.MenuItem(
+                            Component.translatable("almightly_staff.ide.lookup_tianwen"),
+                            true,
+                            () -> callbacks.onLookupInTianwen(pat)
+                        ));
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        if (AgwHostBridge.isAvailable() && doc.size() > 0) {
+            items.add(new ContextMenuOverlay.MenuItem(
+                Component.translatable("almightly_staff.ide.send_to_agw_note"),
+                true,
+                () -> {
+                    List<CompoundTag> sel = selectedIotasCopy();
+                    List<CompoundTag> payload = sel.isEmpty() ? doc.copyIotas() : sel;
+                    String title = doc.name().isBlank()
+                        ? Component.translatable("almightly_staff.gui.page_label", doc.pageIndex()).getString()
+                        : doc.name().trim();
+                    callbacks.onSendToAgwNotes(title, payload);
+                }
+            ));
+        }
+        if (Platform.isModLoaded(ImportsNbtHelper.MOD_ID) && editable) {
+            items.add(new ContextMenuOverlay.MenuItem(
+                Component.translatable("almightly_staff.ide.win_imports_manager"),
+                true,
+                callbacks::onOpenImportsManager
+            ));
+        }
         callbacks.openContextMenu(mx, my, items);
     }
 
